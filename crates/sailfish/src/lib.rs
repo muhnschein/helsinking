@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod cores;
 #[cfg(feature = "device")]
 mod device;
 mod frame_log;
@@ -131,6 +132,11 @@ pub struct Phone {
 
 impl Phone {
     pub fn open(title: &str, app_id: &str, share: &Path, synth: Box<dyn Synth>) -> Result<Self, String> {
+        match cores::use_fast_cores() {
+            Ok(cores) if cores.is_empty() => {}
+            Ok(cores) => eprintln!("running on processor cores {cores:?}"),
+            Err(error) => eprintln!("{error}"),
+        }
         eprintln!("opening the window");
         let shell = Shell::open(title, app_id)?;
         eprintln!("starting graphics for {}", shell.state.panel);
