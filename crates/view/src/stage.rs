@@ -62,6 +62,7 @@ pub enum View {
     Chase,
     Orbit { turn: f32, reach: f32, lift: f32 },
     Tour,
+    Garage,
 }
 
 #[derive(Resource)]
@@ -72,6 +73,8 @@ pub struct Stage {
     pub view: View,
     pub tilt: f32,
     pub running: bool,
+    pub costume: Option<Racer>,
+    pub ghost: Option<(Vec3, Quat)>,
     pub news: Vec<Event>,
     land: Land,
     palette: Palette,
@@ -156,6 +159,9 @@ enum Prop {
 }
 
 #[derive(Component)]
+struct GhostBoat;
+
+#[derive(Component)]
 struct Projectile(ProjectileKind);
 
 pub struct StagePlugin;
@@ -170,6 +176,7 @@ impl Plugin for StagePlugin {
                     advance,
                     stir_foam,
                     place_boats,
+                    place_ghost,
                     place_props,
                     place_projectiles,
                     follow,
@@ -211,6 +218,7 @@ fn prepare(
     });
     let mut camera = commands.spawn((
         MainCamera,
+        IsDefaultUiCamera,
         Camera3d::default(),
         Tonemapping::None,
         DebandDither::Disabled,
@@ -297,6 +305,22 @@ fn raise(
         ));
     }
 
+    if race.boats().len() == 1 {
+        let pale = InkMaterial::new(&Palette { light: Ink(0xDDF6FF), shade: Ink(0xAEE4F5), ..palette });
+        let pale = inks.add(pale);
+        let racer = race.boats()[0].racer;
+        commands.spawn((
+            OnStage,
+            GhostBoat,
+            Transform::default(),
+            Visibility::Hidden,
+            children![
+                (Mesh3d(meshes.add(boat::hull(boat::GHOST).mesh())), MeshMaterial3d(pale.clone())),
+                (Mesh3d(models.racer(racer)), MeshMaterial3d(pale), rider_place(Quat::IDENTITY, 0.0)),
+            ],
+        ));
+    }
+
     let watched = race.player.unwrap_or(0);
     let spray_mesh = meshes.add(Spray::default().mesh(Mat3::IDENTITY, &[]));
     commands.spawn((OnStage, Mesh3d(spray_mesh.clone()), MeshMaterial3d(ink.clone()), NoFrustumCulling));
@@ -316,6 +340,8 @@ fn raise(
         view,
         tilt: 0.0,
         running,
+        costume: None,
+        ghost: None,
         news: Vec::new(),
         land,
         palette,
@@ -554,8 +580,9 @@ fn stir_foam(time: Res<Time>, mut stage: ResMut<Stage>, mut images: ResMut<Asset
 
 fn place_boats(
     stage: Res<Stage>,
+    models: Res<Models>,
     mut bodies: Query<(&BoatBody, &mut Transform, &Children)>,
-    mut parts: Query<(&BoatPart, &mut Transform, &mut Visibility), Without<BoatBody>>,
+    mut parts: Query<(&BoatPart, &mut Transform, &mut Visibility, &mut Mesh3d), Without<BoatBody>>,
 ) {
     for (&BoatBody(i), mut place, children) in &mut bodies {
         let boat = &stage.race.boats()[i];
@@ -566,7 +593,18 @@ fn place_boats(
         let shown = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
         let big = boat.icebreaker > 0.0;
         for &child in children {
-            let Ok((part, mut local, mut visibility)) = parts.get_mut(child) else { continue };
+            let Ok((part, mut local, mut visibility, mut mesh)) = parts.get_mut(child) else { continue };
+            if let Some(racer) = stage.costume.filter(|_| i == stage.watched) {
+                let wanted = match part {
+                    BoatPart::Dinghy => Some(models.hull(racer)),
+                    BoatPart::Motor => Some(models.motor(racer)),
+                    BoatPart::Rider => Some(models.racer(racer)),
+                    BoatPart::LifeRing | BoatPart::Icebreaker => None,
+                };
+                if let Some(wanted) = wanted {
+                    mesh.set_if_neq(Mesh3d(wanted));
+                }
+            }
             match part {
                 BoatPart::Dinghy => visibility.set_if_neq(shown(!big)),
                 BoatPart::Motor => {
@@ -595,6 +633,21 @@ fn place_boats(
                 }
                 BoatPart::Icebreaker => visibility.set_if_neq(shown(big)),
             };
+        }
+    }
+}
+
+fn place_ghost(stage: Res<Stage>, ghost: Option<Single<(&mut Transform, &mut Visibility), With<GhostBoat>>>) {
+    let Some(ghost) = ghost else { return };
+    let (mut place, mut visibility) = ghost.into_inner();
+    let clear = |at: Vec3| at.distance(stage.race.boats()[stage.watched].position) > 2.0;
+    match stage.ghost.filter(|&(at, _)| clear(at)) {
+        Some((at, turn)) => {
+            *place = Transform::from_translation(at).with_rotation(turn);
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        None => {
+            visibility.set_if_neq(Visibility::Hidden);
         }
     }
 }
@@ -711,10 +764,21 @@ fn follow(
         View::Chase => {
             let dt = if stage.running { time.delta_secs().min(LONGEST_FRAME) } else { 0.0 };
             stage.chase.follow(&subject, stage.tilt, floor, dt);
+            if let Phase::Countdown { left } = stage.race.phase {
+                let share = ((3.0 - left) / 1.9).clamp(0.0, 1.0);
+                let share = share * share * (3.0 - 2.0 * share);
+                let front = Chase::orbit(subject.position, -subject.yaw - 1.1 + share * 2.6, 5.2, 1.5);
+                stage.chase.show(front, share);
+            }
         }
         View::Orbit { turn, reach, lift } => {
             stage.chase.place = Chase::orbit(subject.position, turn, reach, lift);
             fov = 0.80;
+        }
+        View::Garage => {
+            let turn = -subject.yaw - 1.05 + (stage.clock * 0.35).sin() * 0.28;
+            stage.chase.place = Chase::orbit(subject.position.with_y(0.35), turn, 4.9, 1.35);
+            fov = 0.95;
         }
         View::Tour => {
             let sweep = stage.clock * 0.10;

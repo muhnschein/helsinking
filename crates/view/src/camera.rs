@@ -79,6 +79,14 @@ impl Chase {
         self.place.rotate_local(Quat::from_rotation_x(rattle.x) * Quat::from_rotation_y(rattle.y));
     }
 
+    pub fn show(&mut self, from: Transform, share: f32) {
+        self.place = Transform {
+            translation: from.translation.lerp(self.place.translation, share),
+            rotation: from.rotation.slerp(self.place.rotation, share),
+            scale: Vec3::ONE,
+        };
+    }
+
     pub fn orbit(at: Vec3, turn: f32, reach: f32, lift: f32) -> Transform {
         let around = Vec2::from_angle(turn) * reach;
         Transform::from_translation(at + Vec3::new(around.x, lift, around.y))

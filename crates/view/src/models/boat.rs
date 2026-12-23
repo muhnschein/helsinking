@@ -46,6 +46,8 @@ pub struct Livery {
     pub motor: Ink,
 }
 
+pub const GHOST: Livery = Livery { hull: Ink(0xBFF0FF), stripe: PAPER, motor: PAPER };
+
 pub fn livery(racer: Racer) -> Livery {
     let (hull, stripe, motor) = match racer {
         Racer::Norppa => (BUOY, PAPER, INK),

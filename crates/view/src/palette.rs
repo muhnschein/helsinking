@@ -69,7 +69,7 @@ impl Palette {
         match theme {
             Theme::SummerDay => Self {
                 theme,
-                sun: Vec3::new(-0.55, 0.62, -0.56),
+                sun: Vec3::new(0.58, 0.50, 0.64),
                 light: Ink(0xFFF4DC),
                 shade: Ink(0x6F86C4),
                 sky: [Ink(0x1C9AD6), Ink(0x55BFE6), Ink(0xA5DFEA), Ink(0xFFF0CB)],

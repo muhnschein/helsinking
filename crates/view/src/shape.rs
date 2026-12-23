@@ -198,10 +198,34 @@ impl Shape {
         let count = outline.len();
         let centre = outline.iter().sum::<Vec2>() / count as f32;
         let lift = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+        let area: f32 = (0..count).map(|i| outline[i].perp_dot(outline[(i + 1) % count])).sum();
         for i in 0..count {
-            let (a, b) = (outline[i], outline[(i + 1) % count]);
+            let (mut a, mut b) = (outline[i], outline[(i + 1) % count]);
+            if area < 0.0 {
+                std::mem::swap(&mut a, &mut b);
+            }
             self.quad(lift(a, low), lift(a, high), lift(b, high), lift(b, low), side);
             self.tri(lift(centre, high), lift(b, high), lift(a, high), top);
+        }
+    }
+
+    pub fn keep(&mut self, wanted: impl Fn(Vec3) -> bool) {
+        let points = &self.positions;
+        let faces = self.indices.chunks_exact(3);
+        self.indices = faces
+            .filter(|face| face.iter().all(|&i| wanted(Vec3::from(points[i as usize]))))
+            .flatten()
+            .copied()
+            .collect();
+        let mut used = vec![false; self.positions.len()];
+        for &i in &self.indices {
+            used[i as usize] = true;
+        }
+        let Some(home) = self.indices.first().map(|&i| self.positions[i as usize]) else { return };
+        for (point, used) in self.positions.iter_mut().zip(used) {
+            if !used {
+                *point = home;
+            }
         }
     }
 
@@ -243,6 +267,8 @@ mod tests {
     #[test]
     fn closed_shapes_face_outwards() {
         let square = [Vec2::new(-1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0)];
+        let mut reversed = square;
+        reversed.reverse();
         let shapes = [
             drawn(|s| s.cuboid(Vec3::ZERO, Vec3::splat(2.0), PAPER)),
             drawn(|s| s.prism(Vec3::ZERO, 2.0, (1.0, 0.5), 8, PAPER)),
@@ -250,6 +276,7 @@ mod tests {
             drawn(|s| s.ball(Vec3::ZERO, Vec3::ONE, PAPER)),
             drawn(|s| s.rod(Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0), 0.3, 6, PAPER)),
             drawn(|s| s.extrude(&square, 0.0, 1.0, PAPER, PAPER)),
+            drawn(|s| s.extrude(&reversed, 0.0, 1.0, PAPER, PAPER)),
         ];
         for (i, shape) in shapes.iter().enumerate() {
             assert!(volume(shape) > 0.1, "shape {i} has volume {}", volume(shape));
