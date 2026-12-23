@@ -30,6 +30,7 @@ use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
 const HIDDEN_AFTER: Duration = Duration::from_millis(400);
+const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -168,14 +169,19 @@ impl Phone {
     }
 }
 
+#[derive(Resource, Default)]
+struct Faults(u32);
+
 fn survive(error: &RenderError, world: &mut World, _: &mut World) -> RenderErrorPolicy {
-    match error.ty {
-        ErrorType::Internal | ErrorType::Validation => RenderErrorPolicy::Ignore,
-        ErrorType::DeviceLost | ErrorType::OutOfMemory => {
-            world.write_message(AppExit::error());
-            RenderErrorPolicy::StopRendering
-        }
+    let mut faults = world.get_resource_or_init::<Faults>();
+    faults.0 += 1;
+    let bearable = matches!(error.ty, ErrorType::Internal | ErrorType::Validation);
+    if bearable && faults.0 < FAULTS_TO_QUIT {
+        return RenderErrorPolicy::Ignore;
     }
+    error!("graphics gave up after {} errors", faults.0);
+    world.write_message(AppExit::error());
+    RenderErrorPolicy::StopRendering
 }
 
 fn phase(phase: TouchPhase) -> BevyPhase {
@@ -331,19 +337,28 @@ mod tests {
         assert!(app.world().resource::<Tilt>().samples.is_empty());
     }
 
-    #[test]
-    fn refused_shader_keeps_the_game_running_and_lost_device_ends_it() {
-        let ends = |ty| {
-            let mut world = World::new();
-            world.init_resource::<Messages<AppExit>>();
-            let error = RenderError { ty, description: String::new(), source: None };
+    fn errors_until_exit(ty: ErrorType) -> u32 {
+        let mut world = World::new();
+        world.init_resource::<Messages<AppExit>>();
+        let error = RenderError { ty, description: String::new(), source: None };
+        let mut errors = 0;
+        while world.resource::<Messages<AppExit>>().is_empty() {
             survive(&error, &mut world, &mut World::new());
-            !world.resource::<Messages<AppExit>>().is_empty()
-        };
-        assert!(!ends(ErrorType::Internal));
-        assert!(!ends(ErrorType::Validation));
-        assert!(ends(ErrorType::DeviceLost));
-        assert!(ends(ErrorType::OutOfMemory));
+            errors += 1;
+        }
+        errors
+    }
+
+    #[test]
+    fn refused_shader_is_survived_but_not_an_endless_run_of_errors() {
+        assert_eq!(errors_until_exit(ErrorType::Internal), FAULTS_TO_QUIT);
+        assert_eq!(errors_until_exit(ErrorType::Validation), FAULTS_TO_QUIT);
+    }
+
+    #[test]
+    fn lost_device_and_exhausted_memory_end_the_game_at_once() {
+        assert_eq!(errors_until_exit(ErrorType::DeviceLost), 1);
+        assert_eq!(errors_until_exit(ErrorType::OutOfMemory), 1);
     }
 
     fn read<M: Message + Clone>(app: &App) -> Vec<M> {
