@@ -1,0 +1,18 @@
+[package]
+name = "helsinking-sim"
+description = "Waves, boats, items, tracks and race rules of helsinking, without any rendering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
