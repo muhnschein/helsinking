@@ -95,6 +95,7 @@ fn limits(adapter: &wgpu::Limits) -> wgpu::Limits {
         max_texture_dimension_2d: adapter.max_texture_dimension_2d.min(4096),
         ..wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.clone())
     }
+    .or_worse_values_from(adapter)
 }
 
 fn claim_display(connection: &Connection) -> Result<(), String> {
@@ -388,6 +389,9 @@ fn show(presenter: &Presenter, device: &wgpu::Device, picture: &wgpu::Texture) -
     let frame = presenter.shared.presented() + 1;
     presenter.ticker.request(frame);
     egl.swap_buffers(display, presenter.surface).map_err(|e| format!("EGL swap: {e}"))?;
+    if frame == 1 {
+        info!("first frame shown");
+    }
     presenter.shared.0.presented.store(frame, Ordering::Release);
     presenter.log.shown(started);
     Ok(())

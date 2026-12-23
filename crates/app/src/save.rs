@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::env;
-use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-
-const FOLDER: &str = "io.github.muhnschein/helsinking";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaveFile(PathBuf);
 
 impl SaveFile {
     pub fn named(name: &str) -> Option<Self> {
-        Some(Self(data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?.join(FOLDER).join(name)))
+        crate::folder::file(name).map(Self)
     }
 
     pub fn read(&self) -> io::Result<Option<String>> {
@@ -38,11 +34,6 @@ impl SaveFile {
     }
 }
 
-fn data_home(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let absolute = |value: OsString| Some(PathBuf::from(value)).filter(|path| path.is_absolute());
-    xdg.and_then(absolute).or_else(|| Some(home.and_then(absolute)?.join(".local/share")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,7 +42,7 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            Self(env::temp_dir().join(format!("helsinking-{}-{name}", std::process::id())))
+            Self(std::env::temp_dir().join(format!("helsinking-{}-{name}", std::process::id())))
         }
 
         fn file(&self) -> SaveFile {
@@ -91,13 +82,5 @@ mod tests {
     fn save_lands_in_the_folder_the_sandbox_opens() {
         let file = SaveFile::named("progress.json").unwrap();
         assert!(file.0.ends_with("io.github.muhnschein/helsinking/progress.json"));
-    }
-
-    #[test]
-    fn data_folder_follows_xdg_and_ignores_relative_paths() {
-        let os = |s: &str| Some(OsString::from(s));
-        assert_eq!(data_home(os("/x"), os("/h")), Some("/x".into()));
-        assert_eq!(data_home(os("x"), os("/h")), Some("/h/.local/share".into()));
-        assert_eq!(data_home(None, None), None);
     }
 }

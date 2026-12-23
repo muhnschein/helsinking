@@ -6,6 +6,7 @@ mod orientation;
 mod present;
 #[cfg(feature = "device")]
 mod pulse;
+mod record;
 mod shell;
 mod sound;
 mod surface_extension;
@@ -15,18 +16,23 @@ use std::time::{Duration, Instant};
 
 use bevy::app::{AppExit, PluginsState};
 use bevy::input::touch::{TouchInput, TouchPhase as BevyPhase};
+use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::math::Vec3;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
+use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolution};
 
 pub use orientation::Landscape;
 use orientation::render_size;
 use present::{Graphics, Panel, Shared};
+pub use record::keep_record;
 use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
 const HIDDEN_AFTER: Duration = Duration::from_millis(400);
+const QUIET: &str = "wgpu_hal::gles=off";
+const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -123,9 +129,12 @@ pub struct Phone {
 
 impl Phone {
     pub fn open(title: &str, app_id: &str, share: &Path, synth: Box<dyn Synth>) -> Result<Self, String> {
+        eprintln!("opening the window");
         let shell = Shell::open(title, app_id)?;
+        eprintln!("starting graphics for {}", shell.state.panel);
         let shared = Shared::default();
         let graphics = Graphics::start(&shell, shared.clone())?;
+        eprintln!("{} is ready, starting sensors and sound", graphics.gpu);
         let hardware = Hardware::start(&share.join("qml/device.qml"), synth);
         Ok(Self { shell, graphics, shared, hardware })
     }
@@ -151,14 +160,31 @@ impl Phone {
                         }),
                         ..default()
                     })
+                    .set(LogPlugin { filter: format!("{DEFAULT_FILTER},{QUIET}"), ..default() })
                     .set(RenderPlugin { render_creation: creation, ..default() }),
             );
+        app.insert_resource(RenderErrorHandler(survive));
         info!("graphics: {gpu}, panel {}", shell.state.panel);
         Graphics::install(presenter, &mut app);
         plugins(&mut app);
         app.set_runner(move |app| run(app, shell, shared, hardware));
         app
     }
+}
+
+#[derive(Resource, Default)]
+struct Faults(u32);
+
+fn survive(error: &RenderError, world: &mut World, _: &mut World) -> RenderErrorPolicy {
+    let mut faults = world.get_resource_or_init::<Faults>();
+    faults.0 += 1;
+    let bearable = matches!(error.ty, ErrorType::Internal | ErrorType::Validation);
+    if bearable && faults.0 < FAULTS_TO_QUIT {
+        return RenderErrorPolicy::Ignore;
+    }
+    error!("graphics gave up after {} errors", faults.0);
+    world.write_message(AppExit::error());
+    RenderErrorPolicy::StopRendering
 }
 
 fn phase(phase: TouchPhase) -> BevyPhase {
@@ -312,6 +338,30 @@ mod tests {
         assert_eq!(app.world().resource::<Tilt>().samples.len(), 1);
         tilt(&mut app, Vec::new());
         assert!(app.world().resource::<Tilt>().samples.is_empty());
+    }
+
+    fn errors_until_exit(ty: ErrorType) -> u32 {
+        let mut world = World::new();
+        world.init_resource::<Messages<AppExit>>();
+        let error = RenderError { ty, description: String::new(), source: None };
+        let mut errors = 0;
+        while world.resource::<Messages<AppExit>>().is_empty() {
+            survive(&error, &mut world, &mut World::new());
+            errors += 1;
+        }
+        errors
+    }
+
+    #[test]
+    fn refused_shader_is_survived_but_not_an_endless_run_of_errors() {
+        assert_eq!(errors_until_exit(ErrorType::Internal), FAULTS_TO_QUIT);
+        assert_eq!(errors_until_exit(ErrorType::Validation), FAULTS_TO_QUIT);
+    }
+
+    #[test]
+    fn lost_device_and_exhausted_memory_end_the_game_at_once() {
+        assert_eq!(errors_until_exit(ErrorType::DeviceLost), 1);
+        assert_eq!(errors_until_exit(ErrorType::OutOfMemory), 1);
     }
 
     fn read<M: Message + Clone>(app: &App) -> Vec<M> {
