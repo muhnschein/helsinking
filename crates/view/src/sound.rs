@@ -78,6 +78,8 @@ fn play_cues(sound: Res<Sound>, mut cues: MessageReader<Cue>) {
     }
 }
 
+const RIVAL_SHARE: f32 = 0.4;
+
 fn heard(stage: &Stage, at: Vec3) -> (f32, f32) {
     let ear = stage.eye();
     let away = at - ear.translation;
@@ -143,14 +145,19 @@ fn race_sounds(
     let watched = stage.watched;
     let at = |boat: usize| stage.race.boats()[boat].position;
     let from = |boat: usize, sfx: Sfx, strength: f32| {
-        let (loud, pan) = if boat == watched { (1.0, 0.0) } else { heard(&stage, at(boat)) };
+        let (loud, pan) = if boat == watched {
+            (1.0, 0.0)
+        } else {
+            let (loud, pan) = heard(&stage, at(boat));
+            (loud * RIVAL_SHARE, pan)
+        };
         if loud * strength > 0.02 {
             mixer.play(sfx, (loud * strength).min(1.0), pan);
         }
     };
-    let own = |boat: usize, sfx: Sfx| {
+    let own = |boat: usize, sfx: Sfx, strength: f32| {
         if boat == watched {
-            mixer.play(sfx, 0.9, 0.0);
+            mixer.play(sfx, strength, 0.0);
         }
     };
     for event in &stage.news {
@@ -164,17 +171,19 @@ fn race_sounds(
             }
             Event::Boat { boat, event } => match event {
                 BoatEvent::Landing { impact, .. } => {
-                    from(boat, Sfx::Landing, (impact / 12.0).clamp(0.1, 1.0));
-                    from(boat, Sfx::Splash, (impact / 14.0).clamp(0.1, 1.0));
+                    from(boat, Sfx::Landing, (impact / 16.0).clamp(0.0, 0.8));
+                    from(boat, Sfx::Splash, (impact / 18.0).clamp(0.0, 0.8));
                 }
-                BoatEvent::Boost { .. } => from(boat, Sfx::Boost, 0.9),
-                BoatEvent::Launch => from(boat, Sfx::Launch, 0.5),
-                BoatEvent::Trick => own(boat, Sfx::Launch),
+                BoatEvent::Boost { .. } => from(boat, Sfx::Boost, 0.75),
+                BoatEvent::Launch => own(boat, Sfx::Launch, 0.35),
+                BoatEvent::Trick => own(boat, Sfx::Launch, 0.8),
                 BoatEvent::Hop | BoatEvent::DriftStart | BoatEvent::DriftTier(_) => {}
             },
-            Event::WallHit { boat, strength } => from(boat, Sfx::Hit, 0.3 + strength * 0.6),
-            Event::Bump { boats, strength } => from(boats[0], Sfx::Hit, 0.25 + strength * 0.5),
-            Event::MarkPassed { boat, .. } => own(boat, Sfx::BuoyBell),
+            Event::WallHit { boat, strength } => from(boat, Sfx::Hit, 0.15 + strength * 0.6),
+            Event::Bump { boats, strength } => {
+                from(if boats[1] == watched { watched } else { boats[0] }, Sfx::Hit, strength * 0.7)
+            }
+            Event::MarkPassed { boat, .. } => own(boat, Sfx::BuoyBell, 0.8),
             Event::CrateTaken { boat, .. } => from(boat, Sfx::Pickup, 0.8),
             Event::ItemUsed { boat, item } => match item {
                 Item::LifeRing => from(boat, Sfx::Shield, 0.9),
@@ -190,12 +199,12 @@ fn race_sounds(
             Event::Hit { boat, .. } => from(boat, Sfx::Hit, 1.0),
             Event::Blocked { boat } => from(boat, Sfx::Shield, 0.8),
             Event::ItemStolen { from: victim, .. } => from(victim, Sfx::Gull, 1.0),
-            Event::LapDone { boat, .. } => own(boat, Sfx::Lap),
-            Event::FinalLap { boat } => own(boat, Sfx::FinalLap),
+            Event::LapDone { boat, .. } => own(boat, Sfx::Lap, 0.8),
+            Event::FinalLap { boat } => own(boat, Sfx::FinalLap, 0.8),
             Event::Finished { boat, position, .. } => {
-                own(boat, if position == 1 { Sfx::FinishWin } else { Sfx::FinishOther });
+                own(boat, if position == 1 { Sfx::FinishWin } else { Sfx::FinishOther }, 0.9);
             }
-            Event::Rescued { boat } => own(boat, Sfx::Splash),
+            Event::Rescued { boat } => own(boat, Sfx::Splash, 0.8),
             Event::MarkMissed { .. } | Event::ItemReady { .. } | Event::Slipstream { .. } => {}
         }
     }
