@@ -222,24 +222,38 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
             bottom
                 .spawn((
                     Node {
-                        width: vh(34.0),
-                        height: vh(2.6),
-                        padding: UiRect::all(vh(0.5)),
-                        border_radius: round(1.3),
+                        padding: UiRect::axes(vh(2.2), vh(0.8)),
+                        column_gap: vh(2.0),
+                        align_items: AlignItems::Center,
+                        border_radius: round(4.0),
                         ..default()
                     },
                     BackgroundColor(INK.color().with_alpha(0.55)),
                 ))
-                .with_child((
-                    Charge,
-                    Node { width: percent(0), height: percent(100), border_radius: round(0.8), ..default() },
-                    BackgroundColor(PAPER.color()),
-                ));
-            bottom.spawn(Node { width: vh(13.0), ..default() }).with_child((
-                Line::Speed,
-                look.plain("", 5.4, PAPER),
-                shadow(2.0),
-            ));
+                .with_children(|pill| {
+                    pill.spawn((
+                        Node {
+                            width: vh(34.0),
+                            height: vh(2.6),
+                            padding: UiRect::all(vh(0.5)),
+                            border_radius: round(1.3),
+                            ..default()
+                        },
+                        BackgroundColor(INK.color().with_alpha(0.75)),
+                    ))
+                    .with_child((
+                        Charge,
+                        Node {
+                            width: percent(0),
+                            height: percent(100),
+                            border_radius: round(0.8),
+                            ..default()
+                        },
+                        BackgroundColor(PAPER.color()),
+                    ));
+                    pill.spawn(Node { width: vh(13.0), ..default() })
+                        .with_child((Line::Speed, look.plain("", 5.4, PAPER)));
+                });
         });
 
         hud.spawn((
