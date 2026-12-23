@@ -50,14 +50,14 @@ def colours(path):
 def run(binary, keep):
     with tempfile.TemporaryDirectory() as runtime:
         folder = pathlib.Path(runtime)
-        env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET}
+        env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET, "HARNESS_FRAMELOG": "1"}
         weston = subprocess.Popen(
             ["weston", "--backend=headless", "--renderer=gl", f"--width={WIDTH}", f"--height={HEIGHT}",
              f"--socket={SOCKET}", "--idle-time=0", "--debug", "--shell=kiosk"],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_for("compositor", START_LIMIT, (folder / SOCKET).exists)
-            game = subprocess.Popen([binary], env=env)
+            game = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE, text=True)
 
             def drawn():
                 if game.poll() is not None:
@@ -73,9 +73,10 @@ def run(binary, keep):
                 code = stop(game, signal.SIGINT)
             if code != INTERRUPTED:
                 raise SystemExit(f"smoke: game exited with {code}")
+            frames = game.stdout.read().count("Frame shown")
         finally:
             stop(weston, signal.SIGTERM)
-    print("smoke: game drew, then quit cleanly")
+    print(f"smoke: game drew {frames} frames, then quit cleanly")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #[cfg(feature = "device")]
 mod device;
+mod frame_log;
 mod orientation;
 mod present;
 #[cfg(feature = "device")]
