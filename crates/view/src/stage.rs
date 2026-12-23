@@ -88,6 +88,7 @@ pub struct Stage {
     spray_mesh: Handle<Mesh>,
     flying: HashMap<u32, Entity>,
     ink: Handle<InkMaterial>,
+    fading_ink: Handle<InkMaterial>,
 }
 
 impl Stage {
@@ -286,6 +287,7 @@ fn raise(
         }
     }
 
+    let fading_ink = inks.add(InkMaterial::new(&palette).fading_near_the_eye());
     for (i, boat) in race.boats().iter().enumerate() {
         let part = |part: BoatPart, mesh: Handle<Mesh>, place: Transform| {
             (part, Mesh3d(mesh), MeshMaterial3d(ink.clone()), place)
@@ -355,6 +357,7 @@ fn raise(
         spray_mesh,
         flying: HashMap::default(),
         ink,
+        fading_ink,
     });
 }
 
@@ -582,7 +585,10 @@ fn place_boats(
     stage: Res<Stage>,
     models: Res<Models>,
     mut bodies: Query<(&BoatBody, &mut Transform, &Children)>,
-    mut parts: Query<(&BoatPart, &mut Transform, &mut Visibility, &mut Mesh3d), Without<BoatBody>>,
+    mut parts: Query<
+        (&BoatPart, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<InkMaterial>),
+        Without<BoatBody>,
+    >,
 ) {
     for (&BoatBody(i), mut place, children) in &mut bodies {
         let boat = &stage.race.boats()[i];
@@ -593,7 +599,13 @@ fn place_boats(
         let shown = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
         let big = boat.icebreaker > 0.0;
         for &child in children {
-            let Ok((part, mut local, mut visibility, mut mesh)) = parts.get_mut(child) else { continue };
+            let Ok((part, mut local, mut visibility, mut mesh, mut ink)) = parts.get_mut(child) else {
+                continue;
+            };
+            let wanted = if i == stage.watched { &stage.ink } else { &stage.fading_ink };
+            if ink.0 != *wanted {
+                ink.0 = wanted.clone();
+            }
             if let Some(racer) = stage.costume.filter(|_| i == stage.watched) {
                 let wanted = match part {
                     BoatPart::Dinghy => Some(models.hull(racer)),
@@ -777,7 +789,8 @@ fn follow(
         }
         View::Garage => {
             let turn = -subject.yaw - 1.05 + (stage.clock * 0.35).sin() * 0.28;
-            stage.chase.place = Chase::orbit(subject.position.with_y(0.35), turn, 4.9, 1.35);
+            stage.chase.place = Chase::orbit(subject.position.with_y(0.35), turn, 5.3, 1.35);
+            stage.chase.place.rotate_y(-0.15);
             fov = 0.95;
         }
         View::Tour => {

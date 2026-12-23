@@ -349,7 +349,7 @@ fn finish(
     }
 }
 
-fn settle(stage: Option<Res<Stage>>, mut session: ResMut<Session>, mut saved: ResMut<Saved>) {
+pub fn settle(stage: Option<Res<Stage>>, mut session: ResMut<Session>, mut saved: ResMut<Saved>) {
     let Some(stage) = stage else { return };
     let race = &stage.race;
     session.new_record = saved.0.finish_race(race);

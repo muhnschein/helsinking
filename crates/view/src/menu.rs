@@ -55,7 +55,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(Screen::Title), title)
             .add_systems(OnEnter(Screen::Garage), garage)
             .add_systems(OnEnter(Screen::Chart), chart)
-            .add_systems(OnEnter(Screen::Results), results)
+            .add_systems(OnEnter(Screen::Results), results.after(crate::flow::settle))
             .add_systems(PreUpdate, (tap, keys).after(bevy::input::InputSystems))
             .add_systems(
                 Update,

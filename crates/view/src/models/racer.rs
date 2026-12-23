@@ -231,6 +231,8 @@ fn hedgehog(s: &mut Shape, head: Vec3, radii: Vec3, fur: Ink, pale: Ink) {
     spikes(Vec3::new(0.0, 0.26, 0.06), Vec3::new(0.32, 0.30, 0.34), 60, 0.35);
 }
 
+const PALM: Vec2 = Vec2::new(0.36, 0.17);
+
 fn moose(s: &mut Shape, head: Vec3, radii: Vec3, fur: Ink, pale: Ink) {
     s.ball(head + Vec3::new(0.0, -0.13, -0.32), Vec3::new(0.17, 0.17, 0.26), fur.mix(pale, 0.25));
     s.ball(head + Vec3::new(0.0, -0.18, -0.50), Vec3::new(0.16, 0.13, 0.13), pale);
@@ -259,12 +261,10 @@ fn moose(s: &mut Shape, head: Vec3, radii: Vec3, fur: Ink, pale: Ink) {
             root,
         );
         s.placed(place, |s| {
-            for i in 1..antler.len() - 1 {
-                let half = antler.len() / 2;
-                let (a, b) = (antler[i], antler[i + 1]);
-                let hub = antler[if i < half { 11 } else { 1 }].lerp(antler[2], 0.35);
-                let point = |p: Vec2, z: f32| Vec3::new(p.x, p.y, z);
-                s.both(point(hub, 0.05), point(a, 0.0), point(b, 0.0), point(hub, -0.05), Ink(0xE3C79C));
+            let point = |p: Vec2, z: f32| Vec3::new(p.x, p.y, z);
+            for i in 0..antler.len() {
+                let (a, b) = (point(antler[i], 0.0), point(antler[(i + 1) % antler.len()], 0.0));
+                s.both(point(PALM, 0.05), a, b, point(PALM, -0.05), Ink(0xE3C79C));
             }
             s.rod(Vec3::ZERO, Vec3::new(0.24, 0.10, 0.0), 0.045, 6, Ink(0xE3C79C));
         });

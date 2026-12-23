@@ -7,10 +7,12 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::TimeUpdateStrategy;
-use helsinking_sim::{RaceConfig, Racer, TrackId};
+use helsinking_sim::{Item, RaceConfig, Racer, TrackId};
 use helsinking_view::flow::{Action, Mode, Screen, Session};
-use helsinking_view::stage::{Raise, Stage, View};
+use helsinking_view::stage::{MainCamera, Raise, Stage, View};
 use helsinking_view::{Canvas, HelsinkingPlugin};
+
+const WARM_UP: f32 = 8.0;
 
 fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
     let number = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
@@ -37,7 +39,7 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
             app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Race);
             None
         }
-        "watch" | "tilt" | "orbit" => {
+        "watch" | "tilt" | "orbit" | "item" | "skip" => {
             if let Some(mut stage) = app.world_mut().get_resource_mut::<Stage>() {
                 match words[0] {
                     "watch" => {
@@ -45,6 +47,18 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
                         stage.cut();
                     }
                     "tilt" => stage.tilt = number(1),
+                    "item" => {
+                        let own = stage.watched;
+                        stage.race.give_item(own, Item::ALL[pick % Item::ALL.len()]);
+                    }
+                    "skip" => {
+                        let own = stage.watched;
+                        for _ in 0..(number(1) * 60.0) as usize {
+                            let input = stage.race.autopilot(own);
+                            stage.race.step(input);
+                        }
+                        stage.cut();
+                    }
                     _ => stage.view = View::Orbit { turn: number(1), reach: number(2), lift: number(3) },
                 }
             }
@@ -106,10 +120,22 @@ fn main() {
         let words: Vec<&str> = step.split(':').collect();
         let due = words[0].parse::<f32>().unwrap_or(0.0) * 60.0;
         while (frame as f32) < due {
+            let drawn = words[1] == "shot" && due - (frame as f32) < WARM_UP;
+            let mut cameras = app.world_mut().query_filtered::<&mut Camera, With<MainCamera>>();
+            for mut camera in cameras.iter_mut(app.world_mut()) {
+                if camera.is_active != drawn {
+                    camera.is_active = drawn;
+                }
+            }
             app.update();
             frame += 1;
         }
         act(&mut app, &words[1..], &canvas, folder);
+        if words[1] == "shot" {
+            app.update();
+            app.update();
+            frame += 2;
+        }
     }
     for _ in 0..4 {
         app.update();

@@ -3,8 +3,9 @@ use bevy::prelude::Transform;
 use helsinking_sim::boat::wrap_angle;
 
 const BACK: f32 = 7.4;
-const UP: f32 = 3.1;
+const UP: f32 = 3.25;
 const LOOK_AHEAD: f32 = 7.5;
+const LONGEST_DROP: f32 = 0.9;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Subject {
@@ -55,6 +56,7 @@ impl Chase {
         let wanted = subject.yaw + wrap_angle(heading - subject.yaw) * 0.45;
         self.yaw += wrap_angle(wanted - self.yaw) * ease(5.2);
         self.height += (subject.position.y - self.height) * ease(3.2);
+        self.height = self.height.min(subject.position.y + LONGEST_DROP);
         let speed = subject.velocity.length() / subject.cruising.max(1.0);
         let wanted = speed.min(1.0) * 0.55 + if subject.boost > 0.0 { 0.75 } else { 0.0 };
         self.push += (wanted - self.push) * ease(if wanted > self.push { 6.0 } else { 2.2 });
@@ -91,5 +93,38 @@ impl Chase {
         let around = Vec2::from_angle(turn) * reach;
         Transform::from_translation(at + Vec3::new(around.x, lift, around.y))
             .looking_at(at + Vec3::Y * 0.6, Vec3::Y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use helsinking_sim::{Race, RaceConfig, TrackId};
+
+    #[test]
+    fn the_own_boat_stays_on_screen_off_ramps_and_waves() {
+        for id in TrackId::ALL {
+            let mut race = Race::new(&RaceConfig::demo(id, 7));
+            let subject = |race: &Race| {
+                let boat = &race.boats()[0];
+                Subject {
+                    position: boat.position,
+                    yaw: boat.yaw,
+                    velocity: boat.velocity,
+                    cruising: boat.cruising_speed(),
+                    boost: boat.boost,
+                    steer: boat.steer,
+                }
+            };
+            let mut chase = Chase::behind(&subject(&race));
+            for frame in 0..60 * 60 {
+                let input = race.autopilot(0);
+                race.step(input);
+                chase.follow(&subject(&race), 0.0, -9.0, 1.0 / 60.0);
+                let seen = chase.place.compute_affine().inverse().transform_point3(race.boats()[0].position);
+                let height = seen.y / -seen.z / (chase.fov / 2.0).tan();
+                assert!((-0.8..0.8).contains(&height), "{id:?} frame {frame}: {height}");
+            }
+        }
     }
 }

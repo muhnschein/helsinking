@@ -124,57 +124,46 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
         .with_children(|top| {
             top.spawn((
                 Level,
-                Tap(Action::Pause),
                 UiTransform::default(),
                 Node {
-                    padding: UiRect::axes(vh(3.0), vh(1.0)),
-                    column_gap: vh(3.0),
+                    flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    border_radius: round(4.0),
+                    row_gap: vh(1.4),
                     ..default()
                 },
-                BackgroundColor(PAPER.color()),
-                drop_shadow(),
             ))
-            .with_children(|pill| {
-                pill.spawn(Node { column_gap: vh(0.9), ..default() }).with_children(|bars| {
-                    for _ in 0..2 {
-                        bars.spawn((
-                            Node { width: vh(1.3), height: vh(4.4), border_radius: round(0.5), ..default() },
-                            BackgroundColor(BUOY.color()),
+            .with_children(|group| {
+                group
+                    .spawn((
+                        Tap(Action::Pause),
+                        Node {
+                            padding: UiRect::axes(vh(3.4), vh(1.0)),
+                            column_gap: vh(3.0),
+                            align_items: AlignItems::Center,
+                            border_radius: round(4.0),
+                            ..default()
+                        },
+                        BackgroundColor(PAPER.color()),
+                        drop_shadow(),
+                    ))
+                    .with_children(|pill| pause_pill(pill, &look));
+                group.spawn(Node { column_gap: vh(1.2), ..default() }).with_children(|line| {
+                    for i in 0..FLOW {
+                        line.spawn((
+                            FlowPip(i),
+                            Node {
+                                width: vh(3.0),
+                                height: vh(3.0),
+                                border: UiRect::all(vh(0.5)),
+                                border_radius: round(1.5),
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                            BorderColor::all(PAPER.color()),
                         ));
                     }
                 });
-                pill.spawn((Line::Lap, look.plain("", 6.4, INK)));
-                pill.spawn(Node { width: vh(18.0), ..default() })
-                    .with_child((Line::Time, look.plain("", 6.4, INK)));
             });
-        });
-
-        hud.spawn(Node {
-            position_type: PositionType::Absolute,
-            top: vh(13.0),
-            width: percent(100),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            column_gap: vh(1.2),
-            ..default()
-        })
-        .with_children(|line| {
-            for i in 0..FLOW {
-                line.spawn((
-                    FlowPip(i),
-                    Node {
-                        width: vh(3.0),
-                        height: vh(3.0),
-                        border: UiRect::all(vh(0.5)),
-                        border_radius: round(1.5),
-                        ..default()
-                    },
-                    BackgroundColor(Color::NONE),
-                    BorderColor::all(PAPER.color()),
-                ));
-            }
         });
 
         let trial = session.mode == Mode::Trial;
@@ -267,6 +256,19 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
         ))
         .with_child((ShoutWords, look.loud("", 26.0, PAPER), shadow(5.0)));
     });
+}
+
+fn pause_pill(pill: &mut ChildSpawnerCommands, look: &Look) {
+    pill.spawn(Node { column_gap: vh(0.9), ..default() }).with_children(|bars| {
+        for _ in 0..2 {
+            bars.spawn((
+                Node { width: vh(1.3), height: vh(4.4), border_radius: round(0.5), ..default() },
+                BackgroundColor(BUOY.color()),
+            ));
+        }
+    });
+    pill.spawn((Line::Lap, look.plain("", 6.4, INK)));
+    pill.spawn(Node { width: vh(20.0), ..default() }).with_child((Line::Time, look.plain("", 6.4, INK)));
 }
 
 fn count(stage: Res<Stage>, mut lines: Query<(&Line, &mut Text)>) {

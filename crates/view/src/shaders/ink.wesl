@@ -42,11 +42,21 @@ fn cut(edge: f32, value: f32) -> f32 {
     return smoothstep(edge - soft, edge + soft, value);
 }
 
+@if(FADES)
+fn grain(spot: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(spot), vec2(0.06711056, 0.00583715))));
+}
+
 @fragment
 fn fragment(point: Point) -> @location(0) vec4<f32> {
     let normal = normalize(point.normal);
     let to_eye = view.world_position - point.world;
     let away = length(to_eye);
+    @if(FADES) {
+        if smoothstep(4.0, 6.4, away) <= grain(point.clip.xy) {
+            discard;
+        }
+    }
     let facing = dot(normal, ink.sun.xyz);
     let lit = cut(0.02, facing) * 0.62 + cut(0.55, facing) * 0.38;
     let sky = normal.y * 0.5 + 0.5;

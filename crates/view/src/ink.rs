@@ -1,5 +1,9 @@
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 use crate::palette::Palette;
@@ -14,9 +18,22 @@ pub struct InkUniform {
 }
 
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
+#[bind_group_data(InkKey)]
 pub struct InkMaterial {
     #[uniform(0)]
     uniform: InkUniform,
+    fades: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InkKey {
+    fades: bool,
+}
+
+impl From<&InkMaterial> for InkKey {
+    fn from(material: &InkMaterial) -> Self {
+        Self { fades: material.fades }
+    }
 }
 
 impl InkMaterial {
@@ -29,7 +46,12 @@ impl InkMaterial {
                 fog: palette.fog.vec4().truncate().extend(1.0 / palette.fog_reach),
                 rim: palette.light.vec4().truncate().extend(0.10),
             },
+            fades: false,
         }
+    }
+
+    pub fn fading_near_the_eye(self) -> Self {
+        Self { fades: true, ..self }
     }
 }
 
@@ -48,5 +70,19 @@ impl Material for InkMaterial {
 
     fn enable_shadows() -> bool {
         false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.fades
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("FADES".into());
+        }
+        Ok(())
     }
 }
