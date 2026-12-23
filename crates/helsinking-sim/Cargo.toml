@@ -1,0 +1,18 @@
+[package]
+name = "helsinking-sim"
+description = "Waves, boats, items, tracks and race rules of helsinking, without any rendering"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+glam = "0.33"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
