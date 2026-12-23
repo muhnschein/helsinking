@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 
-using TiltCallback = void (*)(void *context, float x, float y, float z, std::uint64_t micros);
+extern "C" void helsinking_device_tilt(void *samples, float x, float y, float z, std::uint64_t micros);
 
 namespace {
 
@@ -22,7 +22,7 @@ QAccelerometer *accelerometer = nullptr;
 
 }
 
-extern "C" void helsinking_device_run(const char *qml, TiltCallback callback, void *context)
+extern "C" void helsinking_device_run(const char *qml, void *samples)
 {
     static int argc = 1;
     static char name[] = "harbour-helsinking";
@@ -34,7 +34,7 @@ extern "C" void helsinking_device_run(const char *qml, TiltCallback callback, vo
     sensor.setSkipDuplicates(false);
     QObject::connect(&sensor, &QSensor::readingChanged, [&]() {
         const QAccelerometerReading *reading = sensor.reading();
-        callback(context, float(reading->x()), float(reading->y()), float(reading->z()), reading->timestamp());
+        helsinking_device_tilt(samples, float(reading->x()), float(reading->y()), float(reading->z()), reading->timestamp());
     });
     if (!sensor.connectToBackend())
         std::fprintf(stderr, "harbour-helsinking: no accelerometer\n");
