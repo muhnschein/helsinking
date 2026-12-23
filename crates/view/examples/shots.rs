@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::TimeUpdateStrategy;
-use helsinking_sim::{Item, RaceConfig, Racer, TrackId};
+use helsinking_sim::{Input, Item, RaceConfig, Racer, TrackId};
 use helsinking_view::flow::{Action, Mode, Screen, Session};
 use helsinking_view::sound::Sound;
 use helsinking_view::stage::{MainCamera, Raise, Stage, View};
@@ -42,7 +42,7 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
             app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Race);
             None
         }
-        "watch" | "tilt" | "orbit" | "item" | "skip" => {
+        "watch" | "tilt" | "orbit" | "item" | "skip" | "lost" => {
             if let Some(mut stage) = app.world_mut().get_resource_mut::<Stage>() {
                 match words[0] {
                     "watch" => {
@@ -53,6 +53,16 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
                     "item" => {
                         let own = stage.watched;
                         stage.race.give_item(own, Item::ALL[pick % Item::ALL.len()]);
+                    }
+                    "lost" => {
+                        let own = stage.watched;
+                        for _ in 0..60 * 60 {
+                            if stage.race.hud(own).wrong_way {
+                                break;
+                            }
+                            stage.race.step(Input { steer: 1.0, ..default() });
+                        }
+                        stage.cut();
                     }
                     "skip" => {
                         let own = stage.watched;

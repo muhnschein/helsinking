@@ -9,10 +9,16 @@ use crate::stage::{Stage, StageSystems};
 
 const MAP: f32 = 25.0;
 const FLOW: usize = 5;
+const LOUDEST: f32 = 26.0;
+const SHOUT_WIDTH: f32 = 130.0;
+const LETTER_WIDTH: f32 = 0.8;
+const SHOUT_LEAN: f32 = 0.3;
 const TIERS: [Ink; 4] = [PAPER, Ink(0x5CD0FF), Ink(0xFFB52E), Ink(0xFF4FA0)];
 
 #[derive(Component)]
-struct Level;
+struct Level {
+    reach: f32,
+}
 
 #[derive(Component)]
 enum Line {
@@ -83,7 +89,7 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
         .id();
     commands.entity(root).with_children(|hud| {
         hud.spawn((
-            Level,
+            Level { reach: 0.0 },
             ItemDisc,
             UiTransform::default(),
             Node {
@@ -123,7 +129,7 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
         })
         .with_children(|top| {
             top.spawn((
-                Level,
+                Level { reach: 27.0 },
                 UiTransform::default(),
                 Node {
                     flex_direction: FlexDirection::Column,
@@ -168,7 +174,7 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
 
         let trial = session.mode == Mode::Trial;
         hud.spawn((
-            Level,
+            Level { reach: 9.0 },
             UiTransform::default(),
             Node {
                 flex_direction: FlexDirection::Column,
@@ -268,7 +274,7 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
                 ..default()
             },
         ))
-        .with_child((ShoutWords, look.loud("", 26.0, PAPER), shadow(5.0)));
+        .with_child((ShoutWords, look.loud("", LOUDEST, PAPER), shadow(5.0)));
     });
 }
 
@@ -304,11 +310,12 @@ fn count(stage: Res<Stage>, mut lines: Query<(&Line, &mut Text)>) {
     }
 }
 
-fn level(stage: Res<Stage>, mut parts: Query<&mut UiTransform, With<Level>>) {
+fn level(stage: Res<Stage>, mut parts: Query<(&Level, &mut UiTransform)>) {
     let turn = Rot2::radians(stage.tilt * 0.8);
-    for mut part in &mut parts {
-        if part.rotation != turn {
-            part.rotation = turn;
+    for (part, mut place) in &mut parts {
+        if place.rotation != turn {
+            place.rotation = turn;
+            place.translation = Val2::new(Val::ZERO, vh(part.reach * turn.sin.abs()));
         }
     }
 }
@@ -392,17 +399,22 @@ fn map_dots(
     }
 }
 
+fn shout_size(words: &str) -> f32 {
+    (SHOUT_WIDTH / (LETTER_WIDTH * words.chars().count().max(1) as f32)).min(LOUDEST)
+}
+
 fn call_out(
     stage: Res<Stage>,
     mut shout: Single<&mut Shout>,
-    words: Single<(&mut Text, &mut TextColor), With<ShoutWords>>,
+    words: Single<(&mut Text, &mut TextColor, &mut TextFont), With<ShoutWords>>,
 ) {
     let own = stage.watched;
     let quiet = shout.age > shout.life;
-    let (mut text, mut color) = words.into_inner();
+    let (mut text, mut color, mut font) = words.into_inner();
     let mut call = |words: &str, ink: Ink, life: f32| {
         text.0 = words.into();
         color.0 = ink.color();
+        font.font_size = FontSize::Vh(shout_size(words));
         **shout = Shout { age: 0.0, life };
     };
     for event in &stage.news {
@@ -438,6 +450,21 @@ fn fade_shout(
         let leave = ((shout.life - shout.age) / 0.14).clamp(0.0, 1.0);
         let bounce = 1.0 + (1.0 - arrive) * 0.9;
         place.scale = Vec2::splat(bounce * (0.4 + 0.6 * leave));
-        place.rotation = Rot2::radians(-0.04 + (1.0 - arrive) * 0.2 + stage.tilt * 0.8);
+        place.rotation =
+            Rot2::radians(-0.04 + (1.0 - arrive) * 0.2 + (stage.tilt * 0.8).clamp(-SHOUT_LEAN, SHOUT_LEAN));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_shouts_are_as_wide_as_the_screen_allows() {
+        for words in ["GO!", "WINNER!", "LAST LAP", "TURN BACK"] {
+            let wide = shout_size(words) * LETTER_WIDTH * words.len() as f32;
+            assert!(wide <= SHOUT_WIDTH + 0.01, "{words} is {wide} wide");
+        }
+        assert_eq!(shout_size("3"), LOUDEST);
     }
 }
