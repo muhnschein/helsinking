@@ -1,0 +1,36 @@
+[package]
+name = "helsinking-sailfish"
+description = "Sailfish OS platform layer: Wayland window, GLES presenter, tilt, sound, haptics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[features]
+device = []
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+bevy = { workspace = true }
+glow = "0.17"
+khronos-egl = { version = "6", default-features = false, features = ["dynamic", "1_4"] }
+libc = "0.2"
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen", "rwh_06"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-scanner = "0.31"
+wayland-sys = { version = "0.31", features = ["client", "egl", "dlopen"] }
+wgpu = { version = "30", default-features = false, features = ["gles"] }
