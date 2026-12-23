@@ -50,7 +50,7 @@ def colours(path):
 def run(binary, keep):
     with tempfile.TemporaryDirectory() as runtime:
         folder = pathlib.Path(runtime)
-        env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET, "HARNESS_FRAMELOG": "1"}
+        env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET, "HARNESS_FRAMELOG": "1", "HELSINKING_START": "0,0"}
         weston = subprocess.Popen(
             ["weston", "--backend=headless", "--renderer=gl", f"--width={WIDTH}", f"--height={HEIGHT}",
              f"--socket={SOCKET}", "--idle-time=0", "--debug", "--shell=kiosk"],
