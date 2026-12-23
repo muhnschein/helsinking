@@ -67,10 +67,9 @@ extern "C" bool helsinking_device_active(bool active, bool awake)
     return true;
 }
 
-extern "C" void helsinking_device_buzz(float strength, int millis)
+extern "C" void helsinking_device_buzz(float strength)
 {
     QMutexLocker locker(&lock);
     if (device)
-        QMetaObject::invokeMethod(device, "buzz", Qt::QueuedConnection,
-                                  Q_ARG(QVariant, double(strength)), Q_ARG(QVariant, millis));
+        QMetaObject::invokeMethod(device, "buzz", Qt::QueuedConnection, Q_ARG(QVariant, double(strength)));
 }

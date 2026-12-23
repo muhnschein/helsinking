@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::ffi::{CString, c_char, c_float, c_int, c_void};
+use std::ffi::{CString, c_char, c_float, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -12,7 +12,7 @@ const WAITING_SAMPLES: usize = 64;
 unsafe extern "C" {
     fn helsinking_device_run(qml: *const c_char, samples: *mut c_void);
     fn helsinking_device_active(active: bool, awake: bool) -> bool;
-    fn helsinking_device_buzz(strength: c_float, millis: c_int);
+    fn helsinking_device_buzz(strength: c_float);
 }
 
 #[unsafe(no_mangle)]
@@ -37,6 +37,6 @@ pub fn set_active(active: bool, awake: bool) -> bool {
     unsafe { helsinking_device_active(active, awake) }
 }
 
-pub fn buzz(strength: f32, millis: u16) {
-    unsafe { helsinking_device_buzz(strength.clamp(0.0, 1.0), c_int::from(millis)) }
+pub fn buzz(strength: f32) {
+    unsafe { helsinking_device_buzz(strength.clamp(0.0, 1.0)) }
 }

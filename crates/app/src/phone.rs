@@ -22,7 +22,7 @@ fn notice_background(mut seen: MessageReader<WindowOccluded>, mut pilot: ResMut<
 
 fn rumble(mut wanted: MessageReader<Rumble>, haptics: Res<Haptics>) {
     if let Some(strongest) = wanted.read().max_by(|a, b| a.strength.total_cmp(&b.strength)) {
-        haptics.buzz(strongest.strength, strongest.millis);
+        haptics.buzz(strongest.strength);
     }
 }
 

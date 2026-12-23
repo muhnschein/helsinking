@@ -74,9 +74,9 @@ pub struct Haptics;
 
 impl Haptics {
     #[cfg_attr(not(feature = "device"), allow(unused_variables))]
-    pub fn buzz(&self, strength: f32, millis: u16) {
+    pub fn buzz(&self, strength: f32) {
         #[cfg(feature = "device")]
-        device::buzz(strength, millis);
+        device::buzz(strength);
     }
 }
 

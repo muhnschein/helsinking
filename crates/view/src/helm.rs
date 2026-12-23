@@ -33,7 +33,6 @@ impl Default for Pilot {
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Rumble {
     pub strength: f32,
-    pub millis: u16,
 }
 
 #[derive(Resource)]
@@ -165,7 +164,7 @@ fn react(stage: Res<Stage>, pause: Res<Pause>, mut grip: ResMut<Grip>, mut rumbl
         grip.steering.calibrate();
     }
     if let Some(strength) = stage.news.iter().filter_map(|event| event.rumble(player)).reduce(f32::max) {
-        rumble.write(Rumble { strength, millis: 20 + (strength * 90.0) as u16 });
+        rumble.write(Rumble { strength });
     }
 }
 

@@ -24,8 +24,8 @@ QtObject {
         awake = value
     }
 
-    function buzz(strength, millis) {
+    function buzz(strength) {
         if (haptics)
-            haptics.buzz(strength, millis)
+            haptics.buzz(strength)
     }
 }
