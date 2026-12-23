@@ -57,51 +57,47 @@ fn calm_at(at: vec2<f32>) -> vec3<f32> {
     return vec3(mix(north, south, t.y), slope);
 }
 
-fn sharpness_of(i: i32) -> f32 {
-    return water.sharpness[i / 4][i % 4];
-}
-
 fn bump(t: f32) -> vec2<f32> {
     let inside = max(0.0, 1.0 - t * t);
     return vec2(inside * inside, -4.0 * t * inside);
 }
 
+fn swell(wave: vec4<f32>, sharp: f32, at: vec2<f32>) -> vec3<f32> {
+    let phase = dot(wave.xy, at) - wave.z;
+    let lifted = max((sin(phase) + 1.0) * 0.5, 1e-5);
+    let peak = pow(lifted, sharp);
+    return vec3(2.0 * peak - 1.0, wave.xy * sharp * peak / lifted * cos(phase)) * wave.w;
+}
+
+fn wake(frame: vec4<f32>, shape: vec4<f32>, at: vec2<f32>) -> vec3<f32> {
+    let across = vec2(frame.w, -frame.z);
+    let q = at - frame.xy;
+    let u = dot(q, frame.zw);
+    let v = dot(q, across);
+    let along = bump(u * shape.z);
+    let aside = bump(v * shape.w);
+    let turn = shape.y * u;
+    let du = aside.x * (cos(turn) * along.y * shape.z - shape.y * sin(turn) * along.x);
+    let dv = cos(turn) * along.x * aside.y * shape.w;
+    return vec3(cos(turn) * along.x * aside.x, frame.zw * du + across * dv) * shape.x;
+}
+
 fn surface(at: vec2<f32>) -> Surface {
-    var height = 0.0;
-    var slope = vec2(0.0);
-    for (var i = 0; i < 6; i++) {
-        let wave = water.waves[i];
-        if wave.w == 0.0 {
-            continue;
-        }
-        let sharp = sharpness_of(i);
-        let phase = dot(wave.xy, at) - wave.z;
-        let lifted = max((sin(phase) + 1.0) * 0.5, 1e-5);
-        let peak = pow(lifted, sharp);
-        height += wave.w * (2.0 * peak - 1.0);
-        slope += wave.xy * wave.w * sharp * peak / lifted * cos(phase);
-    }
+    let swells = swell(water.waves[0], water.sharpness[0].x, at)
+        + swell(water.waves[1], water.sharpness[0].y, at)
+        + swell(water.waves[2], water.sharpness[0].z, at)
+        + swell(water.waves[3], water.sharpness[0].w, at)
+        + swell(water.waves[4], water.sharpness[1].x, at)
+        + swell(water.waves[5], water.sharpness[1].y, at);
     let calm = calm_at(at);
-    slope = slope * calm.x + height * calm.yz;
-    height *= calm.x;
-    for (var i = 0; i < 6; i++) {
-        let shape = water.packet_shapes[i];
-        if shape.x == 0.0 {
-            continue;
-        }
-        let frame = water.packet_frames[i];
-        let across = vec2(frame.w, -frame.z);
-        let q = at - frame.xy;
-        let u = dot(q, frame.zw);
-        let v = dot(q, across);
-        let along = bump(u * shape.z);
-        let aside = bump(v * shape.w);
-        let turn = shape.y * u;
-        height += shape.x * cos(turn) * along.x * aside.x;
-        let du = aside.x * (cos(turn) * along.y * shape.z - shape.y * sin(turn) * along.x);
-        let dv = cos(turn) * along.x * aside.y * shape.w;
-        slope += shape.x * (frame.zw * du + across * dv);
-    }
+    let wakes = wake(water.packet_frames[0], water.packet_shapes[0], at)
+        + wake(water.packet_frames[1], water.packet_shapes[1], at)
+        + wake(water.packet_frames[2], water.packet_shapes[2], at)
+        + wake(water.packet_frames[3], water.packet_shapes[3], at)
+        + wake(water.packet_frames[4], water.packet_shapes[4], at)
+        + wake(water.packet_frames[5], water.packet_shapes[5], at);
+    let height = swells.x * calm.x + wakes.x;
+    let slope = swells.yz * calm.x + swells.x * calm.yz + wakes.yz;
     return Surface(height, slope);
 }
 
