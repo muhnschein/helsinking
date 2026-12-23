@@ -409,7 +409,7 @@ impl Track {
                 (i, share, distance)
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
-            .expect("a track has segments");
+            .unwrap_or((0, 0.0, 0.0));
         let (here, next) = (&self.samples[index], &self.samples[(index + 1) % count]);
         let tangent = here.tangent.lerp(next.tangent, share).normalize_or(here.tangent);
         let right = right_of(tangent);
