@@ -1,4 +1,6 @@
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bevy::asset::RenderAssetUsages;
@@ -9,6 +11,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::TimeUpdateStrategy;
 use helsinking_sim::{Item, RaceConfig, Racer, TrackId};
 use helsinking_view::flow::{Action, Mode, Screen, Session};
+use helsinking_view::sound::Sound;
 use helsinking_view::stage::{MainCamera, Raise, Stage, View};
 use helsinking_view::{Canvas, HelsinkingPlugin};
 
@@ -25,7 +28,7 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
                     let Ok(picture) = captured.image.clone().try_into_dynamic() else { return };
                     let picture = picture.to_rgb8();
                     let head = format!("P6 {} {} 255\n", picture.width(), picture.height());
-                    let saved = std::fs::File::create(&path)
+                    let saved = File::create(&path)
                         .and_then(|mut f| f.write_all(head.as_bytes()).and_then(|()| f.write_all(&picture)));
                     println!("{path}: {saved:?}");
                 },
@@ -82,6 +85,49 @@ fn act(app: &mut App, words: &[&str], canvas: &Handle<Image>, folder: &str) {
     }
 }
 
+fn show(app: &mut App, on: bool) {
+    let mut cameras = app.world_mut().query_filtered::<&mut Camera, With<MainCamera>>();
+    for mut camera in cameras.iter_mut(app.world_mut()) {
+        if camera.is_active != on {
+            camera.is_active = on;
+        }
+    }
+}
+
+fn film(app: &mut App, canvas: &Handle<Image>, path: &str, frames: usize) -> std::io::Result<()> {
+    let (handle, mut synth) = helsinking_audio::new(48_000);
+    app.insert_resource(Sound(handle));
+    let pictures = Arc::new(Mutex::new(BufWriter::new(File::create(format!("{path}.rgb"))?)));
+    let mut sound = BufWriter::new(File::create(format!("{path}.f32"))?);
+    let mut block = [0.0; 1600];
+    for i in 0..frames {
+        show(app, i % 2 == 0);
+        if i % 2 == 0 {
+            let pictures = pictures.clone();
+            app.world_mut().spawn(Screenshot::image(canvas.clone())).observe(
+                move |captured: On<ScreenshotCaptured>| {
+                    let Ok(picture) = captured.image.clone().try_into_dynamic() else { return };
+                    if let Ok(mut file) = pictures.lock()
+                        && let Err(error) = file.write_all(&picture.to_rgb8())
+                    {
+                        eprintln!("{error}");
+                    }
+                },
+            );
+        }
+        app.update();
+        synth.render(&mut block);
+        for sample in block {
+            sound.write_all(&sample.to_le_bytes())?;
+        }
+    }
+    show(app, false);
+    for _ in 0..4 {
+        app.update();
+    }
+    Ok(())
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let Some((folder, script)) = arguments.split_first() else {
@@ -121,14 +167,18 @@ fn main() {
         let due = words[0].parse::<f32>().unwrap_or(0.0) * 60.0;
         while (frame as f32) < due {
             let drawn = words[1] == "shot" && due - (frame as f32) < WARM_UP;
-            let mut cameras = app.world_mut().query_filtered::<&mut Camera, With<MainCamera>>();
-            for mut camera in cameras.iter_mut(app.world_mut()) {
-                if camera.is_active != drawn {
-                    camera.is_active = drawn;
-                }
-            }
+            show(&mut app, drawn);
             app.update();
             frame += 1;
+        }
+        if words[1] == "film" {
+            let seconds = words.get(3).and_then(|s| s.parse::<f32>().ok()).unwrap_or(5.0);
+            let frames = (seconds * 60.0) as usize;
+            if let Err(error) = film(&mut app, &canvas, &format!("{folder}/{}", words[2]), frames) {
+                eprintln!("{error}");
+            }
+            frame += frames;
+            continue;
         }
         act(&mut app, &words[1..], &canvas, folder);
         if words[1] == "shot" {
