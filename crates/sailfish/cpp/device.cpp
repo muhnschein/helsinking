@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 
-typedef void (*TiltCallback)(void *context, float x, float y, float z, std::uint64_t micros);
+using TiltCallback = void (*)(void *context, float x, float y, float z, std::uint64_t micros);
 
 namespace {
 
