@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bevy::prelude::*;
+use bevy::window::WindowOccluded;
 use helsinking_sailfish::{Haptics, Racing, Tilt};
-
-use crate::play::{Grip, Rumble, Stage};
-
-const LOG_EVERY: u32 = 30;
+use helsinking_view::flow::{Pause, Screen};
+use helsinking_view::helm::{Pilot, Reading, Rumble};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreUpdate, feel_tilt.before(crate::play::choose))
-        .add_systems(Update, (rumble, tell_stage));
+    app.add_systems(PreUpdate, (feel_tilt, notice_background)).add_systems(Update, (rumble, tell_racing));
 }
 
-fn feel_tilt(tilt: Res<Tilt>, mut grip: ResMut<Grip>, mut seen: Local<u32>) {
-    for sample in &tilt.samples {
-        let steer = grip.0.update(sample.screen, sample.at.as_secs_f64());
-        *seen += 1;
-        if seen.is_multiple_of(LOG_EVERY) {
-            let [x, y, z] = sample.screen.to_array();
-            debug!("tilt x {x:.3} y {y:.3} z {z:.3} at {:.3} steers {steer:.3}", sample.at.as_secs_f64());
-        }
+fn feel_tilt(tilt: Res<Tilt>, mut pilot: ResMut<Pilot>) {
+    pilot.readings.clear();
+    pilot.readings.extend(tilt.samples.iter().map(|s| Reading { up: s.screen, seconds: s.at.as_secs_f64() }));
+}
+
+fn notice_background(mut seen: MessageReader<WindowOccluded>, mut pilot: ResMut<Pilot>) {
+    if let Some(last) = seen.read().last() {
+        pilot.foreground = !last.occluded;
     }
 }
 
@@ -28,6 +26,6 @@ fn rumble(mut wanted: MessageReader<Rumble>, haptics: Res<Haptics>) {
     }
 }
 
-fn tell_stage(stage: Res<Stage>, mut racing: ResMut<Racing>) {
-    racing.set_if_neq(Racing(*stage == Stage::Racing));
+fn tell_racing(screen: Res<State<Screen>>, pause: Res<Pause>, mut racing: ResMut<Racing>) {
+    racing.set_if_neq(Racing(*screen.get() == Screen::Race && !pause.0));
 }

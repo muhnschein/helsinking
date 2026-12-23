@@ -2384,8 +2384,11 @@ name = "harbour-helsinking"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "helsinking-audio",
  "helsinking-sailfish",
  "helsinking-sim",
+ "helsinking-view",
+ "serde_json",
 ]
 
 [[package]]

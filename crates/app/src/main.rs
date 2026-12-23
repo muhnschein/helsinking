@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-mod facets;
-#[cfg(any(feature = "window", test))]
 mod folder;
-mod hud;
 #[cfg(feature = "window")]
 mod phone;
-mod play;
-#[cfg(test)]
 mod save;
-mod scene;
 
 use bevy::prelude::*;
+use helsinking_view::HelsinkingPlugin;
 
 const TITLE: &str = "helsinking";
 
 fn game(app: &mut App) {
-    app.add_plugins((play::plugin, scene::plugin, hud::plugin));
+    app.add_plugins((save::plugin, HelsinkingPlugin));
 }
 
 #[cfg(feature = "window")]
@@ -30,6 +25,7 @@ thread_local! {
 #[cfg(feature = "window")]
 fn main() -> AppExit {
     use helsinking_sailfish::Phone;
+    use helsinking_view::sound::Sound;
     HYBRIS_TLS_GAP.with(|gap| {
         std::hint::black_box(std::ptr::from_ref(gap));
     });
@@ -37,10 +33,12 @@ fn main() -> AppExit {
         helsinking_sailfish::keep_record(&record);
     }
     let share = std::path::Path::new("/usr/share/harbour-helsinking");
-    match Phone::open(TITLE, "harbour-helsinking", share, Box::new(|block: &mut [f32]| block.fill(0.0))) {
+    let (sound, mut synth) = helsinking_audio::new(helsinking_sailfish::RATE);
+    let render = Box::new(move |block: &mut [f32]| synth.render(block));
+    match Phone::open(TITLE, "harbour-helsinking", share, render) {
         Ok(phone) => phone
             .build(TITLE, |app| {
-                app.add_plugins((game, phone::plugin));
+                app.insert_resource(Sound(sound)).add_plugins((game, phone::plugin));
             })
             .run(),
         Err(error) => {

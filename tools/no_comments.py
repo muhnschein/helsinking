@@ -18,7 +18,7 @@ EXCLUDED_PREFIXES = (
 EXCLUDED_PARTS = ()
 NAMED = {"Makefile": "make", ".gitignore": "line"}
 EXTENSIONS = {
-    ".rs": "rust", ".wgsl": "rust", ".glsl": "cpp", ".cpp": "cpp", ".h": "cpp", ".qml": "js", ".js": "js", ".sh": "sh", ".py": "py",
+    ".rs": "rust", ".wgsl": "rust", ".wesl": "rust", ".glsl": "cpp", ".cpp": "cpp", ".h": "cpp", ".qml": "js", ".js": "js", ".sh": "sh", ".py": "py",
     ".toml": "hash", ".yml": "hash", ".yaml": "hash", ".qls": "hash",
     ".spec": "line", ".desktop": "line", ".properties": "line",
 }

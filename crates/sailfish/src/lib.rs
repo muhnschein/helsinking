@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use bevy::app::{AppExit, PluginsState};
 use bevy::input::touch::{TouchInput, TouchPhase as BevyPhase};
+use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::math::Vec3;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -30,6 +31,7 @@ use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
 const HIDDEN_AFTER: Duration = Duration::from_millis(400);
+const QUIET: &str = "wgpu_hal::gles=off";
 const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
@@ -158,6 +160,7 @@ impl Phone {
                         }),
                         ..default()
                     })
+                    .set(LogPlugin { filter: format!("{DEFAULT_FILTER},{QUIET}"), ..default() })
                     .set(RenderPlugin { render_creation: creation, ..default() }),
             );
         app.insert_resource(RenderErrorHandler(survive));
