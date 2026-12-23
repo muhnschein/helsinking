@@ -54,7 +54,7 @@ extern "C" void helsinking_device_run(const char *qml, void *samples)
     accelerometer = nullptr;
 }
 
-extern "C" bool helsinking_device_active(bool active)
+extern "C" bool helsinking_device_active(bool active, bool awake)
 {
     QMutexLocker locker(&lock);
     if (!accelerometer)
@@ -62,7 +62,7 @@ extern "C" bool helsinking_device_active(bool active)
     QMetaObject::invokeMethod(accelerometer, active ? "start" : "stop", Qt::QueuedConnection);
     if (device) {
         QObject *target = device;
-        QMetaObject::invokeMethod(target, "setAwake", Qt::QueuedConnection, Q_ARG(QVariant, active));
+        QMetaObject::invokeMethod(target, "setAwake", Qt::QueuedConnection, Q_ARG(QVariant, awake));
     }
     return true;
 }

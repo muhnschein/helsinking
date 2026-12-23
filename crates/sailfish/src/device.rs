@@ -11,7 +11,7 @@ const WAITING_SAMPLES: usize = 64;
 
 unsafe extern "C" {
     fn helsinking_device_run(qml: *const c_char, samples: *mut c_void);
-    fn helsinking_device_active(active: bool) -> bool;
+    fn helsinking_device_active(active: bool, awake: bool) -> bool;
     fn helsinking_device_buzz(strength: c_float, millis: c_int);
 }
 
@@ -33,8 +33,8 @@ pub fn start(qml: &Path) -> Result<Receiver<(Vec3, u64)>, String> {
     Ok(receiver)
 }
 
-pub fn set_active(active: bool) -> bool {
-    unsafe { helsinking_device_active(active) }
+pub fn set_active(active: bool, awake: bool) -> bool {
+    unsafe { helsinking_device_active(active, awake) }
 }
 
 pub fn buzz(strength: f32, millis: u16) {

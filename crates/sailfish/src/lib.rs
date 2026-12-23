@@ -42,6 +42,9 @@ impl Default for Display {
     }
 }
 
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Racing(pub bool);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TiltSample {
     pub screen: Vec3,
@@ -71,7 +74,7 @@ struct Hardware {
     #[cfg(feature = "device")]
     player: Option<sound::Player>,
     #[cfg(feature = "device")]
-    active: Option<bool>,
+    active: Option<(bool, bool)>,
 }
 
 #[cfg(feature = "device")]
@@ -82,13 +85,13 @@ impl Hardware {
         Self { tilt, player, active: None }
     }
 
-    fn set_active(&mut self, active: bool) {
-        if self.active != Some(active) {
+    fn set_active(&mut self, active: bool, awake: bool) {
+        if self.active != Some((active, awake)) {
             if let Some(player) = &self.player {
                 player.set_playing(active);
             }
-            if device::set_active(active) {
-                self.active = Some(active);
+            if device::set_active(active, awake) {
+                self.active = Some((active, awake));
             }
         }
     }
@@ -104,7 +107,7 @@ impl Hardware {
         Self::default()
     }
 
-    fn set_active(&mut self, _: bool) {}
+    fn set_active(&mut self, _: bool, _: bool) {}
 
     fn samples(&self) -> Vec<(Vec3, u64)> {
         Vec::new()
@@ -134,18 +137,22 @@ impl Phone {
         let display = Display::default();
         let size = render_size(shell.state.panel, display.scale);
         let mut app = App::new();
-        app.insert_resource(display).init_resource::<Tilt>().init_resource::<Haptics>().add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: title.into(),
-                        resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
+        app.insert_resource(display)
+            .init_resource::<Tilt>()
+            .init_resource::<Haptics>()
+            .init_resource::<Racing>()
+            .add_plugins(
+                DefaultPlugins
+                    .set(WindowPlugin {
+                        primary_window: Some(Window {
+                            title: title.into(),
+                            resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
+                            ..default()
+                        }),
                         ..default()
-                    }),
-                    ..default()
-                })
-                .set(RenderPlugin { render_creation: creation, ..default() }),
-        );
+                    })
+                    .set(RenderPlugin { render_creation: creation, ..default() }),
+            );
         info!("graphics: {gpu}, panel {}", shell.state.panel);
         Graphics::install(presenter, &mut app);
         plugins(&mut app);
@@ -175,12 +182,18 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
     };
     let mut visible = true;
     let mut side = None;
+    let mut racing = Racing(false);
     loop {
         if let Err(error) = await_turn(&mut shell, &shared) {
             error!("{error}");
             return AppExit::error();
         }
-        hardware.set_active(shell.state.visible);
+        let now = *app.world().resource::<Racing>();
+        if now != racing {
+            racing = now;
+            shell.hold_edges(racing.0);
+        }
+        hardware.set_active(shell.state.visible, shell.state.visible && racing.0);
         let display = tilt(&mut app, hardware.samples());
         if side != Some(display.side) {
             side = Some(display.side);

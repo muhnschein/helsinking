@@ -201,6 +201,14 @@ impl Shell {
         &self.surface
     }
 
+    pub fn hold_edges(&self, held: bool) {
+        if let Some(extended) = &self.sailfish {
+            let flags =
+                if held { qt_extended_surface::Windowflag::OverridesSystemGestures as i32 } else { 0 };
+            extended.set_window_flags(flags);
+        }
+    }
+
     pub fn announce(&self, side: Landscape) {
         if let Some(extended) = &self.sailfish {
             let (orientation, transform) = match side {
