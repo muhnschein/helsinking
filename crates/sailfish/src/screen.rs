@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::math::UVec2;
 use bevy::prelude::*;
@@ -14,6 +14,8 @@ use crate::context::{Context, Screen};
 use crate::frame_log::{FrameLog, Pace};
 use crate::present::Shared;
 use crate::shell::{FrameTicker, Shell, raw_pointer};
+
+pub const LONGEST_WAIT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 pub struct Fence(glow::Fence);
@@ -40,6 +42,7 @@ impl Fence {
 
 pub struct Shot {
     pub index: usize,
+    pub frame: u64,
     pub texture: glow::Texture,
     pub drawn: Fence,
     pub panel: UVec2,
@@ -71,7 +74,7 @@ struct Projector {
     ticker: FrameTicker,
     shared: Shared,
     log: FrameLog,
-    pace: Pace<2>,
+    pace: Pace<3>,
 }
 
 impl ScreenThread {
@@ -103,11 +106,12 @@ impl ScreenThread {
             };
             let _ = report.send(Ok(()));
             while let Ok(shot) = incoming.recv() {
-                let index = shot.index;
+                let (index, frame) = (shot.index, shot.frame);
                 let shown = projector.project(shot).inspect_err(|e| error!("frame not shown: {e}")).ok();
                 if give_back.send(Returned { index, shown }).is_err() {
                     break;
                 }
+                projector.wait_for_screen(frame);
             }
             projector.context.release();
         };
@@ -178,7 +182,7 @@ impl Projector {
             ticker,
             shared,
             log: FrameLog::from_env(),
-            pace: Pace::from_env(["wait for picture", "show"]),
+            pace: Pace::from_env(["wait for picture", "show", "wait for screen"]),
         })
     }
 
@@ -189,17 +193,23 @@ impl Projector {
         shot.drawn.pass(&self.gl);
         self.draw(shot.texture);
         let shown = Fence::raise(&self.gl)?;
-        let frame = self.shared.presented() + 1;
-        self.ticker.request(frame);
+        self.ticker.request(shot.frame);
         self.context.show(&self.screen)?;
-        if frame == 1 {
+        if shot.frame == 1 {
             info!("first frame shown");
         }
-        self.shared.set_presented(frame);
         self.log.shown(started);
         self.pace.step(1);
-        self.pace.frame();
         Ok(shown)
+    }
+
+    fn wait_for_screen(&mut self, frame: u64) {
+        if let Err(error) = self.ticker.wait_for(frame, LONGEST_WAIT) {
+            error!("{error}");
+        }
+        self.shared.set_shown(frame);
+        self.pace.step(2);
+        self.pace.frame();
     }
 
     fn draw(&self, picture: glow::Texture) {

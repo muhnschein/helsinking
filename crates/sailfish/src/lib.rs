@@ -33,12 +33,12 @@ pub use orientation::Landscape;
 use orientation::render_size;
 use present::{Graphics, Panel, Shared, drop_with_context};
 pub use record::keep_record;
+use screen::LONGEST_WAIT;
 use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
-const HIDDEN_AFTER: Duration = Duration::from_millis(400);
 const QUIET: &str = "wgpu_hal::gles=off";
-const IN_FLIGHT: u64 = 1;
+const MOST_WAITING: u64 = 1;
 const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
@@ -322,19 +322,10 @@ fn tilt(app: &mut App, raw: Vec<(Vec3, u64)>) -> Display {
 }
 
 fn await_turn(shell: &mut Shell, shared: &Shared) -> Result<(), String> {
-    let deadline = Instant::now() + HIDDEN_AFTER;
-    shell.wait(Duration::ZERO)?;
-    while shell.state.visible
-        && !shell.state.closed
-        && shell.state.frames_shown + IN_FLIGHT < shared.presented()
-    {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break;
-        }
-        shell.wait(left)?;
+    if shell.state.visible {
+        shared.wait_for_screen(MOST_WAITING, LONGEST_WAIT);
     }
-    Ok(())
+    shell.wait(Duration::ZERO)
 }
 
 fn feed(app: &mut App, window: Entity, state: &mut ShellState, display: Display) {

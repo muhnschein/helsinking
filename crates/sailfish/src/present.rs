@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use bevy::app::SubApp;
 use bevy::ecs::prelude::*;
@@ -33,17 +34,36 @@ pub struct Shared(Arc<SharedState>);
 
 #[derive(Default)]
 struct SharedState {
-    presented: AtomicU64,
+    frames: Mutex<Frames>,
+    shown: Condvar,
     side: AtomicU8,
 }
 
+#[derive(Default)]
+struct Frames {
+    handed: u64,
+    shown: u64,
+}
+
 impl Shared {
-    pub fn presented(&self) -> u64 {
-        self.0.presented.load(Ordering::Acquire)
+    fn frames(&self) -> MutexGuard<'_, Frames> {
+        self.0.frames.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn set_presented(&self, frame: u64) {
-        self.0.presented.store(frame, Ordering::Release);
+    fn hand_over(&self) -> u64 {
+        let mut frames = self.frames();
+        frames.handed += 1;
+        frames.handed
+    }
+
+    pub fn set_shown(&self, frame: u64) {
+        self.frames().shown = frame;
+        self.0.shown.notify_all();
+    }
+
+    pub fn wait_for_screen(&self, most_waiting: u64, longest: Duration) {
+        let behind = |frames: &mut Frames| frames.handed - frames.shown > most_waiting;
+        drop(self.0.shown.wait_timeout_while(self.frames(), longest, behind));
     }
 
     pub fn set_side(&self, side: Landscape) {
@@ -71,6 +91,7 @@ struct Picture {
 #[derive(Resource)]
 struct Presenter {
     screen: ScreenThread,
+    shared: Shared,
     pictures: [Picture; PICTURES],
     fresh: Vec<usize>,
     current: Option<usize>,
@@ -110,7 +131,8 @@ impl Graphics {
         }))
         .map_err(|e| format!("graphics device: {e}"))?;
         let presenter = Presenter {
-            screen: ScreenThread::start(context.clone(), shell, shared)?,
+            screen: ScreenThread::start(context.clone(), shell, shared.clone())?,
+            shared,
             pictures: Default::default(),
             fresh: (0..PICTURES).collect(),
             current: None,
@@ -314,6 +336,31 @@ impl Presenter {
         };
         let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not an OpenGL ES device")?;
         let drawn = Fence::raise(&hal.context().lock())?;
-        self.screen.show(Shot { index, texture: raw, drawn, panel: self.panel })
+        self.screen.show(Shot {
+            index,
+            frame: self.shared.hand_over(),
+            texture: raw,
+            drawn,
+            panel: self.panel,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_waits_only_while_too_many_pictures_wait_for_the_screen() {
+        let shared = Shared::default();
+        shared.wait_for_screen(0, Duration::MAX);
+        assert_eq!([shared.hand_over(), shared.hand_over()], [1, 2]);
+        shared.wait_for_screen(2, Duration::MAX);
+        let screen = shared.clone();
+        let thread = std::thread::spawn(move || screen.set_shown(1));
+        shared.wait_for_screen(1, Duration::MAX);
+        thread.join().expect("screen");
+        shared.wait_for_screen(0, Duration::ZERO);
+        assert_eq!(shared.frames().shown, 1);
     }
 }

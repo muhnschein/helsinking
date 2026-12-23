@@ -38,7 +38,6 @@ pub struct ShellState {
     pub touches: Vec<Touch>,
     pub visible: bool,
     pub closed: bool,
-    pub frames_shown: u64,
     configured: bool,
     tells_visibility: bool,
     fingers: Vec<(i32, Vec2)>,
@@ -93,20 +92,64 @@ impl ShellState {
     }
 }
 
-#[derive(Clone)]
 pub struct FrameTicker {
+    connection: Connection,
+    queue: EventQueue<Ticks>,
     surface: wl_surface::WlSurface,
-    queue: QueueHandle<ShellState>,
+    ticks: Ticks,
 }
+
+#[derive(Default)]
+struct Ticks {
+    last: u64,
+}
+
+struct FrameNumber(u64);
 
 impl FrameTicker {
     pub fn request(&self, frame: u64) {
-        self.surface.frame(&self.queue, FrameNumber(frame));
+        self.surface.frame(&self.queue.handle(), FrameNumber(frame));
+    }
+
+    pub fn wait_for(&mut self, frame: u64, longest: Duration) -> Result<(), String> {
+        let deadline = Instant::now() + longest;
+        while self.ticks.last < frame {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            pump(&self.connection, &mut self.queue, &mut self.ticks, left)?;
+        }
+        Ok(())
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct FrameNumber(u64);
+fn pump<S>(
+    connection: &Connection,
+    queue: &mut EventQueue<S>,
+    state: &mut S,
+    longest: Duration,
+) -> Result<(), String> {
+    let lost = |e: &dyn std::fmt::Display| format!("Wayland connection lost: {e}");
+    if queue.dispatch_pending(state).map_err(|e| lost(&e))? > 0 {
+        return Ok(());
+    }
+    queue.flush().map_err(|e| lost(&e))?;
+    if let Some(guard) = queue.prepare_read() {
+        let mut poll = libc::pollfd { fd: connection.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let millis = i32::try_from(longest.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(lost(&error));
+            }
+        } else if ready > 0 {
+            guard.read().map_err(|e| lost(&e))?;
+        }
+    }
+    queue.dispatch_pending(state).map(|_| ()).map_err(|e| lost(&e))
+}
 
 pub struct Shell {
     connection: Connection,
@@ -166,30 +209,16 @@ impl Shell {
     }
 
     pub fn wait(&mut self, longest: Duration) -> Result<(), String> {
-        let lost = |e: &dyn std::fmt::Display| format!("Wayland connection lost: {e}");
-        if self.queue.dispatch_pending(&mut self.state).map_err(|e| lost(&e))? > 0 {
-            return Ok(());
-        }
-        self.queue.flush().map_err(|e| lost(&e))?;
-        if let Some(guard) = self.queue.prepare_read() {
-            let mut poll =
-                libc::pollfd { fd: self.connection.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            let millis = i32::try_from(longest.as_millis()).unwrap_or(i32::MAX);
-            let ready = unsafe { libc::poll(&mut poll, 1, millis) };
-            if ready < 0 {
-                let error = io::Error::last_os_error();
-                if error.kind() != io::ErrorKind::Interrupted {
-                    return Err(lost(&error));
-                }
-            } else if ready > 0 {
-                guard.read().map_err(|e| lost(&e))?;
-            }
-        }
-        self.queue.dispatch_pending(&mut self.state).map(|_| ()).map_err(|e| lost(&e))
+        pump(&self.connection, &mut self.queue, &mut self.state, longest)
     }
 
     pub fn ticker(&self) -> FrameTicker {
-        FrameTicker { surface: self.surface.clone(), queue: self.queue.handle() }
+        FrameTicker {
+            connection: self.connection.clone(),
+            queue: self.connection.new_event_queue(),
+            surface: self.surface.clone(),
+            ticks: Ticks::default(),
+        }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -293,7 +322,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for ShellState {
     }
 }
 
-impl Dispatch<wl_callback::WlCallback, FrameNumber> for ShellState {
+impl Dispatch<wl_callback::WlCallback, FrameNumber> for Ticks {
     fn event(
         state: &mut Self,
         _: &wl_callback::WlCallback,
@@ -303,7 +332,7 @@ impl Dispatch<wl_callback::WlCallback, FrameNumber> for ShellState {
         _: &QueueHandle<Self>,
     ) {
         if let wl_callback::Event::Done { .. } = event {
-            state.frames_shown = state.frames_shown.max(frame.0);
+            state.last = state.last.max(frame.0);
         }
     }
 }
