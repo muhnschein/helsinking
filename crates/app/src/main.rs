@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod facets;
+mod hud;
+#[cfg(feature = "window")]
+mod phone;
+mod play;
+#[cfg(test)]
+mod save;
 mod scene;
 
 use bevy::prelude::*;
 
 const TITLE: &str = "helsinking";
+
+fn game(app: &mut App) {
+    app.add_plugins((play::plugin, scene::plugin, hud::plugin));
+}
 
 #[cfg(feature = "window")]
 #[repr(align(128))]
@@ -22,7 +33,11 @@ fn main() -> AppExit {
     });
     let share = std::path::Path::new("/usr/share/harbour-helsinking");
     match Phone::open(TITLE, "harbour-helsinking", share, Box::new(|block: &mut [f32]| block.fill(0.0))) {
-        Ok(phone) => phone.build(TITLE, scene::plugin).run(),
+        Ok(phone) => phone
+            .build(TITLE, |app| {
+                app.add_plugins((game, phone::plugin));
+            })
+            .run(),
         Err(error) => {
             eprintln!("harbour-helsinking: {error}");
             AppExit::error()
@@ -42,6 +57,6 @@ fn main() -> AppExit {
             }),
             ..default()
         }))
-        .add_plugins(scene::plugin)
+        .add_plugins(game)
         .run()
 }

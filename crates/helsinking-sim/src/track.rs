@@ -409,7 +409,7 @@ impl Track {
                 (i, share, distance)
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
-            .expect("a track has segments");
+            .unwrap_or((0, 0.0, 0.0));
         let (here, next) = (&self.samples[index], &self.samples[(index + 1) % count]);
         let tangent = here.tangent.lerp(next.tangent, share).normalize_or(here.tangent);
         let right = right_of(tangent);
@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn channels_never_overlap() {
+    fn neighbouring_channels_keep_land_between_them() {
         everywhere(|track| {
             for (i, a) in track.samples.iter().enumerate() {
                 for b in &track.samples[i..] {
@@ -643,7 +643,12 @@ mod tests {
                         track.gap(i as f32 * track.spacing, track.project_anywhere(b.position).distance);
                     if along.abs() > 90.0 {
                         let apart = a.position.distance(b.position);
-                        assert!(apart > a.half_width + b.half_width, "{:?} at {}", track.id, a.position);
+                        assert!(
+                            apart > a.half_width + b.half_width + 6.0,
+                            "{:?} at {}",
+                            track.id,
+                            a.position
+                        );
                     }
                 }
             }

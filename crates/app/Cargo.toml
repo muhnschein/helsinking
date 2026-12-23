@@ -22,4 +22,5 @@ sailfish = ["window", "helsinking-sailfish/device"]
 
 [dependencies]
 bevy = { workspace = true }
+helsinking-sim = { path = "../helsinking-sim" }
 helsinking-sailfish = { path = "../sailfish", optional = true }

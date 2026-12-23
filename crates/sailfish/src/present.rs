@@ -3,6 +3,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::time::Instant;
 
 use bevy::ecs::prelude::*;
 use bevy::math::UVec2;
@@ -24,6 +25,7 @@ use wayland_sys::egl::{wayland_egl_handle, wl_egl_window};
 use wgpu::hal::api::Gles;
 use wgpu::hal::gles::TextureInner;
 
+use crate::frame_log::FrameLog;
 use crate::orientation::Landscape;
 use crate::shell::{FrameTicker, Shell, raw_pointer};
 
@@ -82,6 +84,7 @@ struct Presenter {
     ticker: FrameTicker,
     shared: Shared,
     picture: Option<Texture>,
+    log: FrameLog,
 }
 
 unsafe impl Send for Presenter {}
@@ -228,6 +231,7 @@ impl Presenter {
             ticker: shell.ticker(),
             shared,
             picture: None,
+            log: FrameLog::from_env(),
         })
     }
 
@@ -368,6 +372,7 @@ fn present(presenter: Res<Presenter>, device: Res<RenderDevice>) {
 }
 
 fn show(presenter: &Presenter, device: &wgpu::Device, picture: &wgpu::Texture) -> Result<(), String> {
+    let started = Instant::now();
     let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not an OpenGL ES device")?;
     let texture = unsafe { picture.as_hal::<Gles>() }.ok_or("not an OpenGL ES texture")?;
     let TextureInner::Texture { raw, .. } = texture.inner else {
@@ -384,5 +389,6 @@ fn show(presenter: &Presenter, device: &wgpu::Device, picture: &wgpu::Texture) -
     presenter.ticker.request(frame);
     egl.swap_buffers(display, presenter.surface).map_err(|e| format!("EGL swap: {e}"))?;
     presenter.shared.0.presented.store(frame, Ordering::Release);
+    presenter.log.shown(started);
     Ok(())
 }

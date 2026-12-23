@@ -48,7 +48,7 @@ fn in_parallel(row: impl Fn(TrackId, Class) -> String + Sync) {
             .flat_map(|track| Class::ALL.map(|class| scope.spawn(move || row(track, class))))
             .collect();
         for line in rows {
-            println!("{}", line.join().expect("a race went wrong"));
+            println!("{}", line.join().unwrap_or_else(|_| "a race went wrong".to_owned()));
         }
     });
 }
@@ -56,17 +56,17 @@ fn in_parallel(row: impl Fn(TrackId, Class) -> String + Sync) {
 fn slow_player(track: TrackId, class: Class, seed: u64) -> (usize, f32) {
     const REACTION_STEPS: usize = 12;
     let config = RaceConfig::against_rivals(track, class, Racer::Norppa, seed);
-    let player = config.player.unwrap();
+    let player = config.grid.len() - 1;
     let mut race = Race::new(&config);
     let mut delayed = VecDeque::from(vec![Input::default(); REACTION_STEPS]);
     while race.standings()[player].finish_time.is_none() {
         let wanted = race.autopilot(player);
         delayed.push_back(Input { throttle: 1.0, ..wanted });
-        race.step(delayed.pop_front().unwrap());
+        race.step(delayed.pop_front().unwrap_or_default());
         assert!(race.clock < 600.0, "{track:?} never ends");
     }
     let standing = &race.standings()[player];
-    (standing.position, standing.finish_time.unwrap())
+    (standing.position, race.hud(player).race_seconds)
 }
 
 fn report(track: TrackId, class: Class) -> String {
@@ -85,7 +85,7 @@ fn report(track: TrackId, class: Class) -> String {
                 tally.airborne += usize::from(boat.air_time > 0.2 && boat.airborne);
                 tally.boosting += usize::from(boat.boost > 0.0);
             }
-            let now = race.standings().iter().position(|s| s.position == 1).unwrap();
+            let now = race.standings().iter().position(|s| s.position == 1).unwrap_or(leader);
             if now != leader && race.phase == Phase::Racing {
                 tally.lead_changes += 1;
                 leader = now;

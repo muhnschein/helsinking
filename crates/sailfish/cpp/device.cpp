@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 
-typedef void (*TiltCallback)(void *context, float x, float y, float z, std::uint64_t micros);
+extern "C" void helsinking_device_tilt(void *samples, float x, float y, float z, std::uint64_t micros);
 
 namespace {
 
@@ -22,7 +22,7 @@ QAccelerometer *accelerometer = nullptr;
 
 }
 
-extern "C" void helsinking_device_run(const char *qml, TiltCallback callback, void *context)
+extern "C" void helsinking_device_run(const char *qml, void *samples)
 {
     static int argc = 1;
     static char name[] = "harbour-helsinking";
@@ -34,7 +34,7 @@ extern "C" void helsinking_device_run(const char *qml, TiltCallback callback, vo
     sensor.setSkipDuplicates(false);
     QObject::connect(&sensor, &QSensor::readingChanged, [&]() {
         const QAccelerometerReading *reading = sensor.reading();
-        callback(context, float(reading->x()), float(reading->y()), float(reading->z()), reading->timestamp());
+        helsinking_device_tilt(samples, float(reading->x()), float(reading->y()), float(reading->z()), reading->timestamp());
     });
     if (!sensor.connectToBackend())
         std::fprintf(stderr, "harbour-helsinking: no accelerometer\n");
@@ -54,7 +54,7 @@ extern "C" void helsinking_device_run(const char *qml, TiltCallback callback, vo
     accelerometer = nullptr;
 }
 
-extern "C" bool helsinking_device_active(bool active)
+extern "C" bool helsinking_device_active(bool active, bool awake)
 {
     QMutexLocker locker(&lock);
     if (!accelerometer)
@@ -62,7 +62,7 @@ extern "C" bool helsinking_device_active(bool active)
     QMetaObject::invokeMethod(accelerometer, active ? "start" : "stop", Qt::QueuedConnection);
     if (device) {
         QObject *target = device;
-        QMetaObject::invokeMethod(target, "setAwake", Qt::QueuedConnection, Q_ARG(QVariant, active));
+        QMetaObject::invokeMethod(target, "setAwake", Qt::QueuedConnection, Q_ARG(QVariant, awake));
     }
     return true;
 }

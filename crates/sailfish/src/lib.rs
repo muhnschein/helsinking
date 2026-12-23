@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #[cfg(feature = "device")]
 mod device;
+mod frame_log;
 mod orientation;
 mod present;
 #[cfg(feature = "device")]
@@ -22,7 +23,7 @@ use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolutio
 pub use orientation::Landscape;
 use orientation::render_size;
 use present::{Graphics, Panel, Shared};
-use shell::{Shell, TouchPhase};
+use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
 const HIDDEN_AFTER: Duration = Duration::from_millis(400);
@@ -40,6 +41,9 @@ impl Default for Display {
         Self { scale: 0.75, side: Landscape::default(), side_locked: false }
     }
 }
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Racing(pub bool);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TiltSample {
@@ -70,7 +74,7 @@ struct Hardware {
     #[cfg(feature = "device")]
     player: Option<sound::Player>,
     #[cfg(feature = "device")]
-    active: Option<bool>,
+    active: Option<(bool, bool)>,
 }
 
 #[cfg(feature = "device")]
@@ -81,13 +85,13 @@ impl Hardware {
         Self { tilt, player, active: None }
     }
 
-    fn set_active(&mut self, active: bool) {
-        if self.active != Some(active) {
+    fn set_active(&mut self, active: bool, awake: bool) {
+        if self.active != Some((active, awake)) {
             if let Some(player) = &self.player {
                 player.set_playing(active);
             }
-            if device::set_active(active) {
-                self.active = Some(active);
+            if device::set_active(active, awake) {
+                self.active = Some((active, awake));
             }
         }
     }
@@ -103,7 +107,7 @@ impl Hardware {
         Self::default()
     }
 
-    fn set_active(&mut self, _: bool) {}
+    fn set_active(&mut self, _: bool, _: bool) {}
 
     fn samples(&self) -> Vec<(Vec3, u64)> {
         Vec::new()
@@ -133,18 +137,22 @@ impl Phone {
         let display = Display::default();
         let size = render_size(shell.state.panel, display.scale);
         let mut app = App::new();
-        app.insert_resource(display).init_resource::<Tilt>().init_resource::<Haptics>().add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: title.into(),
-                        resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
+        app.insert_resource(display)
+            .init_resource::<Tilt>()
+            .init_resource::<Haptics>()
+            .init_resource::<Racing>()
+            .add_plugins(
+                DefaultPlugins
+                    .set(WindowPlugin {
+                        primary_window: Some(Window {
+                            title: title.into(),
+                            resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
+                            ..default()
+                        }),
                         ..default()
-                    }),
-                    ..default()
-                })
-                .set(RenderPlugin { render_creation: creation, ..default() }),
-        );
+                    })
+                    .set(RenderPlugin { render_creation: creation, ..default() }),
+            );
         info!("graphics: {gpu}, panel {}", shell.state.panel);
         Graphics::install(presenter, &mut app);
         plugins(&mut app);
@@ -174,19 +182,25 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
     };
     let mut visible = true;
     let mut side = None;
+    let mut racing = Racing(false);
     loop {
         if let Err(error) = await_turn(&mut shell, &shared) {
             error!("{error}");
             return AppExit::error();
         }
-        hardware.set_active(shell.state.visible);
+        let now = *app.world().resource::<Racing>();
+        if now != racing {
+            racing = now;
+            shell.hold_edges(racing.0);
+        }
+        hardware.set_active(shell.state.visible, shell.state.visible && racing.0);
         let display = tilt(&mut app, hardware.samples());
         if side != Some(display.side) {
             side = Some(display.side);
             shared.set_side(display.side);
             shell.announce(display.side);
         }
-        feed(&mut app, window, &mut shell, display);
+        feed(&mut app, window, &mut shell.state, display);
         if shell.state.visible != visible {
             visible = shell.state.visible;
             app.world_mut().write_message(WindowOccluded { window, occluded: !visible });
@@ -238,10 +252,10 @@ fn await_turn(shell: &mut Shell, shared: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-fn feed(app: &mut App, window: Entity, shell: &mut Shell, display: Display) {
-    let panel = shell.state.panel;
+fn feed(app: &mut App, window: Entity, state: &mut ShellState, display: Display) {
+    let panel = state.panel;
     let size = render_size(panel, display.scale);
-    let touches = std::mem::take(&mut shell.state.touches);
+    let touches = std::mem::take(&mut state.touches);
     let world = app.world_mut();
     if world.get::<Panel>(window).map(|p| p.0) != Some(panel) {
         world.entity_mut(window).insert(Panel(panel));
@@ -266,7 +280,11 @@ fn feed(app: &mut App, window: Entity, shell: &mut Shell, display: Display) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::message::MessageCursor;
+    use bevy::math::{UVec2, Vec2};
+
     use super::*;
+    use crate::shell::Touch;
 
     fn app(side_locked: bool) -> App {
         let mut app = App::new();
@@ -294,5 +312,35 @@ mod tests {
         assert_eq!(app.world().resource::<Tilt>().samples.len(), 1);
         tilt(&mut app, Vec::new());
         assert!(app.world().resource::<Tilt>().samples.is_empty());
+    }
+
+    fn read<M: Message + Clone>(app: &App) -> Vec<M> {
+        let messages = app.world().resource::<Messages<M>>();
+        MessageCursor::default().read(messages).cloned().collect()
+    }
+
+    #[test]
+    fn game_sees_landscape_window_and_touches() {
+        let mut app = app(true);
+        app.add_message::<WindowResized>().add_message::<TouchInput>();
+        let window = app.world_mut().spawn(Window::default()).id();
+        let corner = Vec2::new(0.0, 2400.0);
+        let phases = [TouchPhase::Down, TouchPhase::Move, TouchPhase::Up, TouchPhase::Cancel];
+        let touches = phases.map(|phase| Touch { finger: 7, phase, panel: corner }).to_vec();
+        let mut state = ShellState::default();
+        state.panel = UVec2::new(1080, 2400);
+        state.touches = touches;
+        let display = Display { scale: 0.5, side_locked: true, ..default() };
+        feed(&mut app, window, &mut state, display);
+        feed(&mut app, window, &mut state, display);
+
+        let resized: Vec<_> = read::<WindowResized>(&app).iter().map(|r| (r.width, r.height)).collect();
+        assert_eq!(resized, [(1200.0, 540.0)]);
+        let seen = read::<TouchInput>(&app);
+        let expected = [BevyPhase::Started, BevyPhase::Moved, BevyPhase::Ended, BevyPhase::Canceled];
+        assert_eq!(seen.iter().map(|t| t.phase).collect::<Vec<_>>(), expected);
+        let at = seen[0].position;
+        assert_eq!(at, display.side.touch(corner, state.panel, Vec2::new(1200.0, 540.0)));
+        assert!([0.0, 1200.0].contains(&at.x) && [0.0, 540.0].contains(&at.y));
     }
 }
