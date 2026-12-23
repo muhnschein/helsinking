@@ -16,7 +16,9 @@ How to work on helsinking. User's words in chat beat this file.
 - Target: Jolla Phone 2026, Sailfish OS 5.2, aarch64. Always landscape. lipstick doesn't rotate; present pass does.
 - Harbour allows no libvulkan, libasound, libudev, libinput, libxkbcommon. So GLES 3 only, no winit or cpal on phone. Desktop build (`desktop` feature, default) uses winit.
 - Renderer budget: assume no storage buffers in vertex shaders, WebGL2-like limits.
-- libhybris: EGL 1.4; phone layer claims Wayland display with `eglGetDisplay` before wgpu starts. TLS segment aligned to 128 (`HybrisTlsGap` in `crates/app/src/main.rs`).
+- libhybris: EGL 1.4. Phone layer owns the EGL context (`crates/sailfish/src/context.rs`) and binds it only while the render world runs, so call wgpu only from render world systems. A thread of its own shows finished pictures.
+- Phone drivers refuse shaders with loops over uniform arrays, and Bevy's `StandardMaterial`, shadows and fog. Own materials only.
+- TLS segment aligned to 128 (`HybrisTlsGap` in `crates/app/src/main.rs`).
 - Sandbox: `Audio;Location`, no more. Location only because Harbour bans `Sensors` and Location includes it. Never ask for a position. No network.
 - Writable: `~/.local/share/io.github.muhnschein/helsinking` and its `.config`, `.cache` twins.
 

@@ -27,8 +27,7 @@ bevy = { workspace = true }
 glow = "0.17"
 khronos-egl = { version = "6", default-features = false, features = ["dynamic", "1_4"] }
 libc = "0.2"
-raw-window-handle = "0.6"
-wayland-backend = { version = "0.3", features = ["client_system", "dlopen", "rwh_06"] }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-scanner = "0.31"

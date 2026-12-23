@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod context;
 mod cores;
 #[cfg(feature = "device")]
 mod device;
@@ -8,6 +9,7 @@ mod present;
 #[cfg(feature = "device")]
 mod pulse;
 mod record;
+mod screen;
 mod shell;
 mod sound;
 mod surface_extension;
@@ -25,10 +27,11 @@ use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, Re
 use bevy::render::{RenderApp, RenderPlugin};
 use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolution};
 
+use context::Context;
 use frame_log::Pace;
 pub use orientation::Landscape;
 use orientation::render_size;
-use present::{Graphics, Panel, Shared};
+use present::{Graphics, Panel, Shared, drop_with_context};
 pub use record::keep_record;
 use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
@@ -151,6 +154,7 @@ impl Phone {
     pub fn build(self, title: &str, plugins: impl FnOnce(&mut App)) -> App {
         let Self { shell, graphics, shared, hardware } = self;
         let gpu = graphics.gpu.clone();
+        let context = graphics.context();
         let (creation, presenter) = graphics.split();
         let display = Display::default();
         let size = render_size(shell.state.panel, display.scale);
@@ -170,14 +174,18 @@ impl Phone {
                         ..default()
                     })
                     .set(LogPlugin { filter: format!("{DEFAULT_FILTER},{QUIET}"), ..default() })
-                    .set(RenderPlugin { render_creation: creation, ..default() }),
+                    .set(RenderPlugin {
+                        render_creation: creation,
+                        synchronous_pipeline_compilation: true,
+                        ..default()
+                    }),
             );
         app.insert_resource(RenderErrorHandler(survive));
         info!("graphics: {gpu}, panel {}", shell.state.panel);
-        Graphics::install(presenter, &mut app);
+        presenter.install(&mut app);
         plugins(&mut app);
         app.init_resource::<Updated>().add_systems(Last, note_updated);
-        app.set_runner(move |app| run(app, shell, shared, hardware));
+        app.set_runner(move |app| run(app, shell, shared, hardware, &context));
         app
     }
 }
@@ -231,13 +239,20 @@ fn calm(world: &mut World) -> usize {
     schedules.iter_mut().map(|(_, schedule)| schedule.set_executor(SingleThreadedExecutor::new())).count()
 }
 
-fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -> AppExit {
+fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware, context: &Context) -> AppExit {
     while app.plugins_state() == PluginsState::Adding {
         bevy::tasks::tick_global_task_pools_on_main_thread();
     }
     app.finish();
     keep_schedules_on_their_thread(&mut app);
     app.cleanup();
+    context.release();
+    let exit = play(&mut app, &mut shell, &shared, &mut hardware);
+    drop_with_context(app, context);
+    exit
+}
+
+fn play(app: &mut App, shell: &mut Shell, shared: &Shared, hardware: &mut Hardware) -> AppExit {
     let mut windows = app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>();
     let Ok(window) = windows.single(app.world()) else {
         return AppExit::error();
@@ -247,7 +262,7 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
     let mut racing = Racing(false);
     let mut pace = Pace::from_env(["wait for screen", "update", "wait for render"]);
     loop {
-        if let Err(error) = await_turn(&mut shell, &shared) {
+        if let Err(error) = await_turn(shell, shared) {
             error!("{error}");
             return AppExit::error();
         }
@@ -258,13 +273,13 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
             shell.hold_edges(racing.0);
         }
         hardware.set_active(shell.state.visible, shell.state.visible && racing.0);
-        let display = tilt(&mut app, hardware.samples());
+        let display = tilt(app, hardware.samples());
         if side != Some(display.side) {
             side = Some(display.side);
             shared.set_side(display.side);
             shell.announce(display.side);
         }
-        feed(&mut app, window, &mut shell.state, display);
+        feed(app, window, &mut shell.state, display);
         if shell.state.visible != visible {
             visible = shell.state.visible;
             app.world_mut().write_message(WindowOccluded { window, occluded: !visible });
