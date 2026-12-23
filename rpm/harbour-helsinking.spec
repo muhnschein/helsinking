@@ -3,7 +3,7 @@
 Name:       harbour-helsinking
 Summary:    Tiny boats racing through Helsinki's waters
 Version:    0.1.0
-Release:    3
+Release:    4
 License:    GPLv3+
 URL:        https://github.com/muhnschein/helsinking
 Source0:    %{name}-%{version}.tar.bz2
