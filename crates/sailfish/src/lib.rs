@@ -16,12 +16,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy::app::{AppExit, PluginsState};
+use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
 use bevy::input::touch::{TouchInput, TouchPhase as BevyPhase};
 use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::math::Vec3;
 use bevy::prelude::*;
-use bevy::render::RenderPlugin;
 use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
+use bevy::render::{RenderApp, RenderPlugin};
 use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolution};
 
 use frame_log::Pace;
@@ -218,11 +219,24 @@ fn phase(phase: TouchPhase) -> BevyPhase {
     }
 }
 
+fn keep_schedules_on_their_thread(app: &mut App) {
+    let render = app.get_sub_app_mut(RenderApp).map(|render| calm(render.world_mut()));
+    debug!("schedules on one thread: {}, render {render:?}", calm(app.world_mut()));
+}
+
+fn calm(world: &mut World) -> usize {
+    let Some(mut schedules) = world.get_resource_mut::<Schedules>() else {
+        return 0;
+    };
+    schedules.iter_mut().map(|(_, schedule)| schedule.set_executor(SingleThreadedExecutor::new())).count()
+}
+
 fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -> AppExit {
     while app.plugins_state() == PluginsState::Adding {
         bevy::tasks::tick_global_task_pools_on_main_thread();
     }
     app.finish();
+    keep_schedules_on_their_thread(&mut app);
     app.cleanup();
     let mut windows = app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>();
     let Ok(window) = windows.single(app.world()) else {
