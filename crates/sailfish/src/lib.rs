@@ -23,6 +23,7 @@ use bevy::render::RenderPlugin;
 use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolution};
 
+use frame_log::Pace;
 pub use orientation::Landscape;
 use orientation::render_size;
 use present::{Graphics, Panel, Shared};
@@ -32,6 +33,7 @@ pub use sound::{CHANNELS, RATE, Synth};
 
 const HIDDEN_AFTER: Duration = Duration::from_millis(400);
 const QUIET: &str = "wgpu_hal::gles=off";
+const IN_FLIGHT: u64 = 1;
 const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
@@ -167,9 +169,23 @@ impl Phone {
         info!("graphics: {gpu}, panel {}", shell.state.panel);
         Graphics::install(presenter, &mut app);
         plugins(&mut app);
+        app.init_resource::<Updated>().add_systems(Last, note_updated);
         app.set_runner(move |app| run(app, shell, shared, hardware));
         app
     }
+}
+
+#[derive(Resource)]
+struct Updated(Instant);
+
+impl Default for Updated {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+
+fn note_updated(mut updated: ResMut<Updated>) {
+    updated.0 = Instant::now();
 }
 
 #[derive(Resource, Default)]
@@ -209,11 +225,13 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
     let mut visible = true;
     let mut side = None;
     let mut racing = Racing(false);
+    let mut pace = Pace::from_env(["wait for screen", "update", "wait for render"]);
     loop {
         if let Err(error) = await_turn(&mut shell, &shared) {
             error!("{error}");
             return AppExit::error();
         }
+        pace.step(0);
         let now = *app.world().resource::<Racing>();
         if now != racing {
             racing = now;
@@ -235,6 +253,9 @@ fn run(mut app: App, mut shell: Shell, shared: Shared, mut hardware: Hardware) -
             app.world_mut().write_message(AppExit::Success);
         }
         app.update();
+        pace.until(1, app.world().resource::<Updated>().0);
+        pace.step(2);
+        pace.frame();
         if let Some(exit) = app.should_exit() {
             return exit;
         }
@@ -268,7 +289,10 @@ fn tilt(app: &mut App, raw: Vec<(Vec3, u64)>) -> Display {
 fn await_turn(shell: &mut Shell, shared: &Shared) -> Result<(), String> {
     let deadline = Instant::now() + HIDDEN_AFTER;
     shell.wait(Duration::ZERO)?;
-    while shell.state.visible && !shell.state.closed && shell.state.frames_shown < shared.presented() {
+    while shell.state.visible
+        && !shell.state.closed
+        && shell.state.frames_shown + IN_FLIGHT < shared.presented()
+    {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;

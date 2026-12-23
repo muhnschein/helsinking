@@ -25,7 +25,7 @@ use wayland_sys::egl::{wayland_egl_handle, wl_egl_window};
 use wgpu::hal::api::Gles;
 use wgpu::hal::gles::TextureInner;
 
-use crate::frame_log::FrameLog;
+use crate::frame_log::{FrameLog, Pace};
 use crate::orientation::Landscape;
 use crate::shell::{FrameTicker, Shell, raw_pointer};
 
@@ -85,6 +85,7 @@ struct Presenter {
     shared: Shared,
     picture: Option<Texture>,
     log: FrameLog,
+    pace: Pace<3>,
 }
 
 unsafe impl Send for Presenter {}
@@ -146,6 +147,7 @@ impl Graphics {
         render_app.insert_resource(presenter.0).add_systems(ExtractSchedule, lend_window).add_systems(
             Render,
             (
+                begin_picture.before(RenderSystems::ExtractCommands),
                 prepare_picture.in_set(RenderSystems::CreateViews),
                 present.after(RenderSystems::Render).before(RenderSystems::Cleanup),
             ),
@@ -233,6 +235,7 @@ impl Presenter {
             shared,
             picture: None,
             log: FrameLog::from_env(),
+            pace: Pace::from_env(["wait for game", "draw", "show"]),
         })
     }
 
@@ -363,13 +366,20 @@ fn prepare_picture(
     }
 }
 
-fn present(presenter: Res<Presenter>, device: Res<RenderDevice>) {
+fn begin_picture(mut presenter: ResMut<Presenter>) {
+    presenter.pace.step(0);
+}
+
+fn present(mut presenter: ResMut<Presenter>, device: Res<RenderDevice>) {
+    presenter.pace.step(1);
     let Some(picture) = &presenter.picture else {
         return;
     };
     if let Err(error) = show(&presenter, device.wgpu_device(), picture) {
         error!("frame not shown: {error}");
     }
+    presenter.pace.step(2);
+    presenter.pace.frame();
 }
 
 fn show(presenter: &Presenter, device: &wgpu::Device, picture: &wgpu::Texture) -> Result<(), String> {
