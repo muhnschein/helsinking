@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn channels_never_overlap() {
+    fn neighbouring_channels_keep_land_between_them() {
         everywhere(|track| {
             for (i, a) in track.samples.iter().enumerate() {
                 for b in &track.samples[i..] {
@@ -643,7 +643,12 @@ mod tests {
                         track.gap(i as f32 * track.spacing, track.project_anywhere(b.position).distance);
                     if along.abs() > 90.0 {
                         let apart = a.position.distance(b.position);
-                        assert!(apart > a.half_width + b.half_width, "{:?} at {}", track.id, a.position);
+                        assert!(
+                            apart > a.half_width + b.half_width + 6.0,
+                            "{:?} at {}",
+                            track.id,
+                            a.position
+                        );
                     }
                 }
             }
