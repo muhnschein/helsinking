@@ -47,6 +47,7 @@ def colours(path):
 
 
 def run():
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     with tempfile.TemporaryDirectory() as runtime:
         folder = pathlib.Path(runtime)
         env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET, "HARNESS_FRAMELOG": "1", "HELSINKING_START": "0,0"}
