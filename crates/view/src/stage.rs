@@ -581,16 +581,19 @@ fn stir_foam(time: Res<Time>, mut stage: ResMut<Stage>, mut images: ResMut<Asset
     }
 }
 
-type Painted = MeshMaterial3d<InkMaterial>;
+type PartLook = (
+    &'static BoatPart,
+    &'static mut Transform,
+    &'static mut Visibility,
+    &'static mut Mesh3d,
+    &'static mut MeshMaterial3d<InkMaterial>,
+);
 
 fn place_boats(
     stage: Res<Stage>,
     models: Res<Models>,
     mut bodies: Query<(&BoatBody, &mut Transform, &Children)>,
-    mut parts: Query<
-        (&BoatPart, &mut Transform, &mut Visibility, &mut Mesh3d, &mut Painted),
-        Without<BoatBody>,
-    >,
+    mut parts: Query<PartLook, Without<BoatBody>>,
 ) {
     for (&BoatBody(i), mut place, children) in &mut bodies {
         let boat = &stage.race.boats()[i];
