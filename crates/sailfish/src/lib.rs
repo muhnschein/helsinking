@@ -6,6 +6,7 @@ mod orientation;
 mod present;
 #[cfg(feature = "device")]
 mod pulse;
+mod record;
 mod shell;
 mod sound;
 mod surface_extension;
@@ -18,11 +19,13 @@ use bevy::input::touch::{TouchInput, TouchPhase as BevyPhase};
 use bevy::math::Vec3;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
+use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::window::{PrimaryWindow, WindowOccluded, WindowResized, WindowResolution};
 
 pub use orientation::Landscape;
 use orientation::render_size;
 use present::{Graphics, Panel, Shared};
+pub use record::keep_record;
 use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
@@ -123,9 +126,12 @@ pub struct Phone {
 
 impl Phone {
     pub fn open(title: &str, app_id: &str, share: &Path, synth: Box<dyn Synth>) -> Result<Self, String> {
+        eprintln!("opening the window");
         let shell = Shell::open(title, app_id)?;
+        eprintln!("starting graphics for {}", shell.state.panel);
         let shared = Shared::default();
         let graphics = Graphics::start(&shell, shared.clone())?;
+        eprintln!("{} is ready, starting sensors and sound", graphics.gpu);
         let hardware = Hardware::start(&share.join("qml/device.qml"), synth);
         Ok(Self { shell, graphics, shared, hardware })
     }
@@ -153,11 +159,22 @@ impl Phone {
                     })
                     .set(RenderPlugin { render_creation: creation, ..default() }),
             );
+        app.insert_resource(RenderErrorHandler(survive));
         info!("graphics: {gpu}, panel {}", shell.state.panel);
         Graphics::install(presenter, &mut app);
         plugins(&mut app);
         app.set_runner(move |app| run(app, shell, shared, hardware));
         app
+    }
+}
+
+fn survive(error: &RenderError, world: &mut World, _: &mut World) -> RenderErrorPolicy {
+    match error.ty {
+        ErrorType::Internal | ErrorType::Validation => RenderErrorPolicy::Ignore,
+        ErrorType::DeviceLost | ErrorType::OutOfMemory => {
+            world.write_message(AppExit::error());
+            RenderErrorPolicy::StopRendering
+        }
     }
 }
 
@@ -312,6 +329,21 @@ mod tests {
         assert_eq!(app.world().resource::<Tilt>().samples.len(), 1);
         tilt(&mut app, Vec::new());
         assert!(app.world().resource::<Tilt>().samples.is_empty());
+    }
+
+    #[test]
+    fn refused_shader_keeps_the_game_running_and_lost_device_ends_it() {
+        let ends = |ty| {
+            let mut world = World::new();
+            world.init_resource::<Messages<AppExit>>();
+            let error = RenderError { ty, description: String::new(), source: None };
+            survive(&error, &mut world, &mut World::new());
+            !world.resource::<Messages<AppExit>>().is_empty()
+        };
+        assert!(!ends(ErrorType::Internal));
+        assert!(!ends(ErrorType::Validation));
+        assert!(ends(ErrorType::DeviceLost));
+        assert!(ends(ErrorType::OutOfMemory));
     }
 
     fn read<M: Message + Clone>(app: &App) -> Vec<M> {

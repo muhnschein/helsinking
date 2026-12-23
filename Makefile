@@ -31,7 +31,7 @@ test:
 
 smoke:
 	$(CARGO) build -p harbour-helsinking --locked $(HOST_FEATURES)
-	python3 tools/smoke.py "$(CARGO_TARGET_DIR)/debug/harbour-helsinking" $(SMOKE_SHOT)
+	PATH="$(CARGO_TARGET_DIR)/debug:$$PATH" python3 tools/smoke.py
 
 coverage:
 	mkdir -p coverage

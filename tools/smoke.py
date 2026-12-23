@@ -4,7 +4,6 @@ import os
 import pathlib
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -47,7 +46,7 @@ def colours(path):
         return len(image.convert("RGB").getcolors(WIDTH * HEIGHT))
 
 
-def run(binary, keep):
+def run():
     with tempfile.TemporaryDirectory() as runtime:
         folder = pathlib.Path(runtime)
         env = os.environ | {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": SOCKET, "HARNESS_FRAMELOG": "1", "HELSINKING_START": "0,0"}
@@ -57,18 +56,15 @@ def run(binary, keep):
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_for("compositor", START_LIMIT, (folder / SOCKET).exists)
-            game = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE, text=True)
+            game = subprocess.Popen(["harbour-helsinking"], env=env, stdout=subprocess.PIPE, text=True)
 
             def drawn():
                 if game.poll() is not None:
                     raise SystemExit(f"smoke: game ended early with {game.returncode}")
-                shot = shoot(folder, env)
-                return shot if colours(shot) >= LEAST_COLOURS else None
+                return colours(shoot(folder, env)) >= LEAST_COLOURS
 
             try:
-                shot = wait_for("picture", START_LIMIT, drawn)
-                if keep:
-                    pathlib.Path(keep).write_bytes(shot.read_bytes())
+                wait_for("picture", START_LIMIT, drawn)
             finally:
                 code = stop(game, signal.SIGINT)
             if code != INTERRUPTED:
@@ -80,4 +76,4 @@ def run(binary, keep):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    run()

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod facets;
+#[cfg(any(feature = "window", test))]
+mod folder;
 mod hud;
 #[cfg(feature = "window")]
 mod phone;
@@ -31,6 +33,9 @@ fn main() -> AppExit {
     HYBRIS_TLS_GAP.with(|gap| {
         std::hint::black_box(std::ptr::from_ref(gap));
     });
+    if let Some(record) = folder::file("start.log") {
+        helsinking_sailfish::keep_record(&record);
+    }
     let share = std::path::Path::new("/usr/share/harbour-helsinking");
     match Phone::open(TITLE, "harbour-helsinking", share, Box::new(|block: &mut [f32]| block.fill(0.0))) {
         Ok(phone) => phone

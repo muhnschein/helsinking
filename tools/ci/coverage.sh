@@ -16,7 +16,7 @@ export RUSTC_WORKSPACE_WRAPPER="$here/coverage.sh"
 
 cargo test --workspace --locked $features
 cargo build -p harbour-helsinking --locked $features
-python3 "$here/../smoke.py" "$target/debug/harbour-helsinking"
+PATH="$target/debug:$PATH" python3 "$here/../smoke.py"
 
 objects=$(cargo test --workspace --locked $features --no-run --message-format=json |
     python3 "$here/test_binaries.py")
