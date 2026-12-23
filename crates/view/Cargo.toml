@@ -1,0 +1,16 @@
+[package]
+name = "helsinking-view"
+description = "Everything the player of helsinking sees, and the game flow around a race"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true }
+helsinking-audio = { path = "../audio" }
+helsinking-sim = { path = "../helsinking-sim" }

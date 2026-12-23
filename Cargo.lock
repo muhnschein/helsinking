@@ -2452,6 +2452,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "helsinking-audio"
+version = "0.1.0"
+
+[[package]]
 name = "helsinking-sailfish"
 version = "0.1.0"
 dependencies = [
@@ -2476,6 +2480,15 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "helsinking-view"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "helsinking-audio",
+ "helsinking-sim",
 ]
 
 [[package]]

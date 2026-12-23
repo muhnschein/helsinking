@@ -1,0 +1,11 @@
+[package]
+name = "helsinking-audio"
+description = "Live synthesizer for the music and sound effects of helsinking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
