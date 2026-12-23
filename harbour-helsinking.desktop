@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=no-invoker
+Icon=harbour-helsinking
+Exec=harbour-helsinking
+Name=helsinking
+Comment=Tiny boats racing through Helsinki's waters
+
+[X-Sailjail]
+OrganizationName=io.github.muhnschein
+ApplicationName=helsinking
+Permissions=Audio;Location

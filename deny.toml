@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[graph]
+all-features = true
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, not vulnerable; only winit's window frame on the desktop build uses it" },
+]
+
+[licenses]
+version = 2
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Zlib"]
+confidence-threshold = 0.9
+exceptions = [
+    { crate = "arrayref", allow = ["BSD-2-Clause"] },
+    { crate = "encase", allow = ["MIT-0"] },
+    { crate = "encase_derive", allow = ["MIT-0"] },
+    { crate = "encase_derive_impl", allow = ["MIT-0"] },
+    { crate = "icu_collections", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_core", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_fallback", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_fallback_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_normalizer", allow = ["Unicode-3.0"] },
+    { crate = "icu_normalizer_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_properties", allow = ["Unicode-3.0"] },
+    { crate = "icu_properties_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_provider", allow = ["Unicode-3.0"] },
+    { crate = "icu_segmenter", allow = ["Unicode-3.0"] },
+    { crate = "icu_segmenter_data", allow = ["Unicode-3.0"] },
+    { crate = "libloading", allow = ["ISC"] },
+    { crate = "litemap", allow = ["Unicode-3.0"] },
+    { crate = "potential_utf", allow = ["Unicode-3.0"] },
+    { crate = "tinystr", allow = ["Unicode-3.0"] },
+    { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+    { crate = "writeable", allow = ["Unicode-3.0"] },
+    { crate = "yoke", allow = ["Unicode-3.0"] },
+    { crate = "yoke-derive", allow = ["Unicode-3.0"] },
+    { crate = "zerofrom", allow = ["Unicode-3.0"] },
+    { crate = "zerofrom-derive", allow = ["Unicode-3.0"] },
+    { crate = "zerotrie", allow = ["Unicode-3.0"] },
+    { crate = "zerovec", allow = ["Unicode-3.0"] },
+    { crate = "zerovec-derive", allow = ["Unicode-3.0"] },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+skip = [
+    { crate = "downcast-rs@1", reason = "wayland-backend 0.3 is still on downcast-rs 1" },
+    { crate = "hashbrown@0.16", reason = "bevy_platform 0.20 is still on hashbrown 0.16" },
+    { crate = "itertools@0.14", reason = "bevy_curve and bevy_render 0.20 are still on itertools 0.14" },
+    { crate = "linux-raw-sys@0.4", reason = "rustix 0.38 needs it" },
+    { crate = "read-fonts@0.41", reason = "fontique, harfrust and skrifa 0.44 under parley 0.11 need it" },
+    { crate = "rustc-hash@1", reason = "naga and wgpu-core 30 are still on rustc-hash 1" },
+    { crate = "rustix@0.38", reason = "calloop 0.13 under winit, desktop build only" },
+    { crate = "skrifa@0.44", reason = "parley 0.11 needs it" },
+    { crate = "syn@2", reason = "most Bevy macros are still on syn 2" },
+    { crate = "thiserror@1", reason = "calloop 0.13 under winit, desktop build only" },
+    { crate = "thiserror-impl@1", reason = "thiserror 1 needs it" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
