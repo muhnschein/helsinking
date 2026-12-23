@@ -130,25 +130,24 @@ impl Shell {
             globals.bind(&handle, 1..=1, ()).ok();
         let surface = compositor.create_surface(&handle, ());
         let sailfish = extension.map(|e| e.get_extended_surface(&surface, &handle, ()));
-        let needs_configure =
-            if let Ok(shell) = globals.bind::<xdg_wm_base::XdgWmBase, _, _>(&handle, 1..=2, ()) {
-                let window = shell.get_xdg_surface(&surface, &handle, ());
-                let toplevel = window.get_toplevel(&handle, ());
-                toplevel.set_title(title.into());
-                toplevel.set_app_id(app_id.into());
-                toplevel.set_fullscreen(None);
-                surface.commit();
-                true
-            } else {
-                let shell: wl_shell::WlShell = globals
-                    .bind(&handle, 1..=1, ())
-                    .map_err(|e| format!("neither xdg_wm_base nor wl_shell: {e}"))?;
-                let window = shell.get_shell_surface(&surface, &handle, ());
-                window.set_title(title.into());
-                window.set_class(app_id.into());
-                window.set_toplevel();
-                false
-            };
+        let needs_configure = if let Ok(shell) = globals.bind::<wl_shell::WlShell, _, _>(&handle, 1..=1, ()) {
+            let window = shell.get_shell_surface(&surface, &handle, ());
+            window.set_title(title.into());
+            window.set_class(app_id.into());
+            window.set_fullscreen(wl_shell_surface::FullscreenMethod::Default, 0, None);
+            false
+        } else {
+            let shell: xdg_wm_base::XdgWmBase = globals
+                .bind(&handle, 1..=2, ())
+                .map_err(|e| format!("neither wl_shell nor xdg_wm_base: {e}"))?;
+            let window = shell.get_xdg_surface(&surface, &handle, ());
+            let toplevel = window.get_toplevel(&handle, ());
+            toplevel.set_title(title.into());
+            toplevel.set_app_id(app_id.into());
+            toplevel.set_fullscreen(None);
+            surface.commit();
+            true
+        };
         let state = ShellState { visible: true, tells_visibility: sailfish.is_some(), ..Default::default() };
         let mut shell = Self { connection, queue, surface, sailfish, state };
         shell.queue.roundtrip(&mut shell.state).map_err(|e| format!("Wayland: {e}"))?;

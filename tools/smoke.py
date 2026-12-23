@@ -13,6 +13,7 @@ WIDTH, HEIGHT = 540, 1200
 SOCKET = "helsinking-smoke"
 LEAST_COLOURS = 500
 INTERRUPTED = 130
+PHONE_DRIVER = {"MESA_GL_VERSION_OVERRIDE": "2.1", "MESA_EXTENSION_OVERRIDE": "-GL_EXT_texture_shadow_lod"}
 START_LIMIT = 60
 EXIT_LIMIT = 20
 
@@ -57,7 +58,7 @@ def run():
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_for("compositor", START_LIMIT, (folder / SOCKET).exists)
-            game = subprocess.Popen(["harbour-helsinking"], env=env, stdout=subprocess.PIPE, text=True)
+            game = subprocess.Popen(["harbour-helsinking"], env=env | PHONE_DRIVER, stdout=subprocess.PIPE, text=True)
 
             def drawn():
                 if game.poll() is not None:

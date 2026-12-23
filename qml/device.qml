@@ -7,11 +7,7 @@ QtObject {
 
     property bool awake: false
 
-    property QtObject blanking: Binding {
-        target: DisplayBlanking
-        property: "preventBlanking"
-        value: device.awake
-    }
+    onAwakeChanged: DisplayBlanking.preventBlanking = awake
 
     property QtObject haptics: null
 
