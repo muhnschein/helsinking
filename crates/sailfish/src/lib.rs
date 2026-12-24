@@ -38,7 +38,7 @@ use shell::{Shell, ShellState, TouchPhase};
 pub use sound::{CHANNELS, RATE, Synth};
 
 const QUIET: &str = "wgpu_hal::gles=off";
-const MOST_WAITING: u64 = 1;
+const MOST_ON_THE_WAY: u64 = 2;
 const FAULTS_TO_QUIT: u32 = 300;
 const HIDDEN_POLL: Duration = Duration::from_secs(3600);
 
@@ -272,7 +272,7 @@ fn play(app: &mut App, shell: &mut Shell, shared: &Shared, hardware: &mut Hardwa
             racing = now;
             shell.hold_edges(racing.0);
         }
-        hardware.set_active(shell.state.visible, shell.state.visible && racing.0);
+        hardware.set_active(shell.state.in_front(), shell.state.in_front() && racing.0);
         let display = tilt(app, hardware.samples());
         if side != Some(display.side) {
             side = Some(display.side);
@@ -280,8 +280,8 @@ fn play(app: &mut App, shell: &mut Shell, shared: &Shared, hardware: &mut Hardwa
             shell.announce(display.side);
         }
         feed(app, window, &mut shell.state, display);
-        if shell.state.visible != visible {
-            visible = shell.state.visible;
+        if shell.state.in_front() != visible {
+            visible = shell.state.in_front();
             app.world_mut().write_message(WindowOccluded { window, occluded: !visible });
         }
         if shell.state.closed {
@@ -295,7 +295,7 @@ fn play(app: &mut App, shell: &mut Shell, shared: &Shared, hardware: &mut Hardwa
             return exit;
         }
         if !visible {
-            while !shell.state.visible && !shell.state.closed {
+            while !shell.state.in_front() && !shell.state.closed {
                 if let Err(error) = shell.wait(HIDDEN_POLL) {
                     error!("{error}");
                     return AppExit::error();
@@ -322,8 +322,8 @@ fn tilt(app: &mut App, raw: Vec<(Vec3, u64)>) -> Display {
 }
 
 fn await_turn(shell: &mut Shell, shared: &Shared) -> Result<(), String> {
-    if shell.state.visible {
-        shared.wait_for_screen(MOST_WAITING, LONGEST_WAIT);
+    if shell.state.in_front() {
+        shared.wait_for_screen(MOST_ON_THE_WAY, LONGEST_WAIT);
     }
     shell.wait(Duration::ZERO)
 }

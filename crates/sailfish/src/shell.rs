@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use bevy::math::{UVec2, Vec2};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_callback, wl_compositor, wl_output, wl_registry, wl_seat, wl_shell, wl_shell_surface, wl_surface,
-    wl_touch,
+    wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shell, wl_shell_surface,
+    wl_surface, wl_touch,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -36,7 +36,8 @@ pub struct Touch {
 pub struct ShellState {
     pub panel: UVec2,
     pub touches: Vec<Touch>,
-    pub visible: bool,
+    visible: bool,
+    focused: Option<bool>,
     pub closed: bool,
     configured: bool,
     tells_visibility: bool,
@@ -84,11 +85,24 @@ impl ShellState {
         self.touches.push(Touch { finger, phase, panel });
     }
 
+    pub fn in_front(&self) -> bool {
+        self.visible && self.focused.unwrap_or(true)
+    }
+
     fn set_visible(&mut self, visible: bool) {
-        if !visible {
+        self.visible = visible;
+        self.let_go_in_background();
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = Some(focused);
+        self.let_go_in_background();
+    }
+
+    fn let_go_in_background(&mut self) {
+        if !self.in_front() {
             self.cancel_fingers();
         }
-        self.visible = visible;
     }
 }
 
@@ -295,10 +309,30 @@ impl Dispatch<wl_seat::WlSeat, ()> for ShellState {
         _: &Connection,
         queue: &QueueHandle<Self>,
     ) {
-        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(capabilities) } = event
-            && capabilities.contains(wl_seat::Capability::Touch)
-        {
-            seat.get_touch(queue, ());
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(capabilities) } = event {
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                seat.get_touch(queue, ());
+            }
+            if capabilities.contains(wl_seat::Capability::Keyboard) {
+                seat.get_keyboard(queue, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for ShellState {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { .. } => state.set_focused(true),
+            wl_keyboard::Event::Leave { .. } => state.set_focused(false),
+            _ => {}
         }
     }
 }
@@ -466,11 +500,26 @@ mod tests {
         state.touches.clear();
         state.set_visible(false);
         assert_eq!(phases(&state), [(0, TouchPhase::Cancel), (1, TouchPhase::Cancel)]);
-        assert!(!state.visible);
+        assert!(!state.in_front());
         state.touches.clear();
         state.finger_up(0);
         state.finger_move(1, Vec2::ZERO);
         assert!(state.touches.is_empty());
+    }
+
+    #[test]
+    fn cover_on_the_home_screen_is_not_in_front_though_it_is_visible() {
+        let mut state = ShellState { visible: true, ..Default::default() };
+        assert!(state.in_front());
+        state.set_focused(true);
+        state.finger_down(0, Vec2::ZERO);
+        state.set_focused(false);
+        assert!(state.visible && !state.in_front());
+        assert_eq!(phases(&state), [(0, TouchPhase::Down), (0, TouchPhase::Cancel)]);
+        state.set_focused(true);
+        assert!(state.in_front());
+        state.set_visible(false);
+        assert!(!state.in_front());
     }
 
     #[test]

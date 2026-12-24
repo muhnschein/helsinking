@@ -41,13 +41,25 @@ struct SharedState {
 
 #[derive(Default)]
 struct Frames {
+    drawing: bool,
     handed: u64,
     shown: u64,
+}
+
+impl Frames {
+    fn on_the_way(&self) -> u64 {
+        self.handed - self.shown + u64::from(self.drawing)
+    }
 }
 
 impl Shared {
     fn frames(&self) -> MutexGuard<'_, Frames> {
         self.0.frames.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_drawing(&self, drawing: bool) {
+        self.frames().drawing = drawing;
+        self.0.shown.notify_all();
     }
 
     fn hand_over(&self) -> u64 {
@@ -61,8 +73,8 @@ impl Shared {
         self.0.shown.notify_all();
     }
 
-    pub fn wait_for_screen(&self, most_waiting: u64, longest: Duration) {
-        let behind = |frames: &mut Frames| frames.handed - frames.shown > most_waiting;
+    pub fn wait_for_screen(&self, most_on_the_way: u64, longest: Duration) {
+        let behind = |frames: &mut Frames| frames.on_the_way() > most_on_the_way;
         drop(self.0.shown.wait_timeout_while(self.frames(), longest, behind));
     }
 
@@ -85,7 +97,7 @@ pub struct Graphics {
 #[derive(Default)]
 struct Picture {
     texture: Option<Texture>,
-    shown: Option<Fence>,
+    copied: Option<Fence>,
 }
 
 #[derive(Resource)]
@@ -172,6 +184,7 @@ impl PresenterSlot {
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
+        let shared = self.presenter.shared.clone();
         render_app.insert_resource(self.presenter).add_systems(ExtractSchedule, lend_window).add_systems(
             Render,
             (
@@ -180,14 +193,15 @@ impl PresenterSlot {
                 present.after(RenderSystems::Render).before(RenderSystems::Cleanup),
             ),
         );
-        lend_context(render_app, self.context);
+        lend_context(render_app, self.context, shared);
     }
 }
 
-fn lend_context(render_app: &mut SubApp, context: Arc<Context>) {
+fn lend_context(render_app: &mut SubApp, context: Arc<Context>, shared: Shared) {
     if let Some(mut extract) = render_app.take_extract() {
-        let context = context.clone();
+        let (context, shared) = (context.clone(), shared.clone());
         render_app.set_extract(move |main, render| {
+            shared.set_drawing(true);
             context.bind();
             extract(main, render);
             context.release();
@@ -198,6 +212,7 @@ fn lend_context(render_app: &mut SubApp, context: Arc<Context>) {
             context.bind();
             let _ = world.try_run_schedule(update);
             context.release();
+            shared.set_drawing(false);
         });
     }
 }
@@ -316,13 +331,13 @@ impl Presenter {
             Some(index) => index,
             None => {
                 let returned = self.screen.take_back()?;
-                self.pictures[returned.index].shown = returned.shown;
+                self.pictures[returned.index].copied = returned.copied;
                 returned.index
             }
         };
-        if let Some(shown) = self.pictures[index].shown.take() {
+        if let Some(copied) = self.pictures[index].copied.take() {
             let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not an OpenGL ES device")?;
-            shown.pass(&hal.context().lock());
+            copied.pass(&hal.context().lock());
         }
         self.current = Some(index);
         Ok(index)
@@ -351,7 +366,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn game_waits_only_while_too_many_pictures_wait_for_the_screen() {
+    fn game_waits_only_while_too_many_pictures_are_on_the_way() {
         let shared = Shared::default();
         shared.wait_for_screen(0, Duration::MAX);
         assert_eq!([shared.hand_over(), shared.hand_over()], [1, 2]);
@@ -362,5 +377,19 @@ mod tests {
         thread.join().expect("screen");
         shared.wait_for_screen(0, Duration::ZERO);
         assert_eq!(shared.frames().shown, 1);
+    }
+
+    #[test]
+    fn picture_being_drawn_is_on_the_way_even_if_it_is_never_handed_over() {
+        let shared = Shared::default();
+        shared.set_drawing(true);
+        assert_eq!(shared.frames().on_the_way(), 1);
+        shared.hand_over();
+        shared.set_drawing(false);
+        assert_eq!(shared.frames().on_the_way(), 1);
+        shared.set_shown(1);
+        shared.set_drawing(true);
+        shared.set_drawing(false);
+        shared.wait_for_screen(0, Duration::MAX);
     }
 }

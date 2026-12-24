@@ -38,6 +38,14 @@ impl Fence {
             gl.delete_sync(self.0);
         }
     }
+
+    pub fn sit_out(self, gl: &glow::Context, longest: Duration) {
+        let nanos = i32::try_from(longest.as_nanos()).unwrap_or(i32::MAX);
+        unsafe {
+            gl.client_wait_sync(self.0, glow::SYNC_FLUSH_COMMANDS_BIT, nanos);
+            gl.delete_sync(self.0);
+        }
+    }
 }
 
 pub struct Shot {
@@ -50,7 +58,7 @@ pub struct Shot {
 
 pub struct Returned {
     pub index: usize,
-    pub shown: Option<Fence>,
+    pub copied: Option<Fence>,
 }
 
 pub struct ScreenThread {
@@ -74,7 +82,8 @@ struct Projector {
     ticker: FrameTicker,
     shared: Shared,
     log: FrameLog,
-    pace: Pace<3>,
+    asked: u64,
+    pace: Pace<5>,
 }
 
 impl ScreenThread {
@@ -107,11 +116,15 @@ impl ScreenThread {
             let _ = report.send(Ok(()));
             while let Ok(shot) = incoming.recv() {
                 let (index, frame) = (shot.index, shot.frame);
-                let shown = projector.project(shot).inspect_err(|e| error!("frame not shown: {e}")).ok();
-                if give_back.send(Returned { index, shown }).is_err() {
+                let copied = projector.copy(shot).inspect_err(|e| error!("frame not copied: {e}")).ok();
+                let ready = copied.is_some();
+                if give_back.send(Returned { index, copied }).is_err() {
                     break;
                 }
-                projector.wait_for_screen(frame);
+                if ready && let Err(error) = projector.show(frame) {
+                    error!("frame not shown: {error}");
+                }
+                projector.shared.set_shown(frame);
             }
             projector.context.release();
         };
@@ -182,34 +195,43 @@ impl Projector {
             ticker,
             shared,
             log: FrameLog::from_env(),
-            pace: Pace::from_env(["wait for picture", "show", "wait for screen"]),
+            asked: 0,
+            pace: Pace::from_env([
+                "wait for picture",
+                "copy",
+                "wait for graphics",
+                "wait for screen",
+                "show",
+            ]),
         })
     }
 
-    fn project(&mut self, shot: Shot) -> Result<Fence, String> {
+    fn copy(&mut self, shot: Shot) -> Result<Fence, String> {
         self.pace.step(0);
-        let started = Instant::now();
         self.resize(shot.panel);
         shot.drawn.pass(&self.gl);
         self.draw(shot.texture);
-        let shown = Fence::raise(&self.gl)?;
-        self.ticker.request(shot.frame);
+        let copied = Fence::raise(&self.gl);
+        self.pace.step(1);
+        copied
+    }
+
+    fn show(&mut self, frame: u64) -> Result<(), String> {
+        Fence::raise(&self.gl)?.sit_out(&self.gl, LONGEST_WAIT);
+        self.pace.step(2);
+        self.ticker.wait_for(self.asked, LONGEST_WAIT)?;
+        self.pace.step(3);
+        let started = Instant::now();
+        self.ticker.request(frame);
+        self.asked = frame;
         self.context.show(&self.screen)?;
-        if shot.frame == 1 {
+        if frame == 1 {
             info!("first frame shown");
         }
         self.log.shown(started);
-        self.pace.step(1);
-        Ok(shown)
-    }
-
-    fn wait_for_screen(&mut self, frame: u64) {
-        if let Err(error) = self.ticker.wait_for(frame, LONGEST_WAIT) {
-            error!("{error}");
-        }
-        self.shared.set_shown(frame);
-        self.pace.step(2);
+        self.pace.step(4);
         self.pace.frame();
+        Ok(())
     }
 
     fn draw(&self, picture: glow::Texture) {
