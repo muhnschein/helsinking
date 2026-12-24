@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQml 2.2
+import Nemo.KeepAlive 1.2
+
+QtObject {
+    id: device
+
+    property bool awake: false
+
+    property DisplayBlanking blanking: DisplayBlanking {
+        preventBlanking: device.awake
+    }
+
+    property QtObject haptics: null
+
+    Component.onCompleted: {
+        var component = Qt.createComponent(Qt.resolvedUrl("haptics.qml"))
+        haptics = component.createObject(device)
+        if (!haptics)
+            console.warn("no haptics:", component.errorString())
+    }
+
+    function setAwake(value) {
+        awake = value
+    }
+
+    function buzz(strength) {
+        if (haptics)
+            haptics.buzz(strength)
+    }
+}

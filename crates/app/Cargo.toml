@@ -1,0 +1,29 @@
+[package]
+name = "harbour-helsinking"
+description = "Tiny boats racing through Helsinki's waters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "harbour-helsinking"
+path = "src/main.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["bevy/bevy_winit", "bevy/x11", "bevy/wayland"]
+window = ["dep:helsinking-sailfish"]
+sailfish = ["window", "helsinking-sailfish/device"]
+
+[dependencies]
+bevy = { workspace = true }
+helsinking-audio = { path = "../audio" }
+helsinking-sim = { path = "../helsinking-sim" }
+helsinking-view = { path = "../view" }
+serde_json = "1"
+helsinking-sailfish = { path = "../sailfish", optional = true }
