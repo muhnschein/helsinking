@@ -10,8 +10,10 @@ use crate::stage::{Stage, StageSystems};
 const MAP: f32 = 25.0;
 const FLOW: usize = 5;
 const LOUDEST: f32 = 26.0;
-const SHOUT_WIDTH: f32 = 130.0;
-const LETTER_WIDTH: f32 = 0.8;
+const SHOUT_WIDTH: f32 = 118.0;
+const SHOUT_ROOM: f32 = 130.0;
+const BOUNCE: f32 = 0.9;
+const LETTER_WIDTH: f32 = 0.93;
 const SHOUT_LEAN: f32 = 0.3;
 const TIERS: [Ink; 4] = [PAPER, Ink(0x5CD0FF), Ink(0xFFB52E), Ink(0xFF4FA0)];
 
@@ -49,6 +51,7 @@ struct MapDot(usize);
 struct Shout {
     age: f32,
     life: f32,
+    bounce: f32,
 }
 
 #[derive(Component)]
@@ -263,14 +266,16 @@ fn raise_hud(mut commands: Commands, look: Res<Look>, session: Res<Session>) {
         });
 
         hud.spawn((
-            Shout { age: 9.0, life: 1.0 },
+            Shout { age: 9.0, life: 1.0, bounce: BOUNCE },
             UiTransform::default(),
             Visibility::Hidden,
             Node {
                 position_type: PositionType::Absolute,
-                top: vh(24.0),
+                top: vh(27.0),
+                height: vh(30.0),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..default()
             },
         ))
@@ -403,6 +408,11 @@ fn shout_size(words: &str) -> f32 {
     (SHOUT_WIDTH / (LETTER_WIDTH * words.chars().count().max(1) as f32)).min(LOUDEST)
 }
 
+fn shout_bounce(words: &str) -> f32 {
+    let width = shout_size(words) * LETTER_WIDTH * words.chars().count().max(1) as f32;
+    (SHOUT_ROOM / width - 1.0).clamp(0.0, BOUNCE)
+}
+
 fn call_out(
     stage: Res<Stage>,
     mut shout: Single<&mut Shout>,
@@ -415,7 +425,7 @@ fn call_out(
         text.0 = words.into();
         color.0 = ink.color();
         font.font_size = FontSize::Vh(shout_size(words));
-        **shout = Shout { age: 0.0, life };
+        **shout = Shout { age: 0.0, life, bounce: shout_bounce(words) };
     };
     for event in &stage.news {
         match *event {
@@ -443,12 +453,12 @@ fn fade_shout(
     if stage.running {
         shout.age += time.delta_secs();
     }
-    let on = shout.age < shout.life;
+    let on = stage.running && shout.age < shout.life;
     visibility.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if on {
         let arrive = (shout.age / 0.16).min(1.0);
         let leave = ((shout.life - shout.age) / 0.14).clamp(0.0, 1.0);
-        let bounce = 1.0 + (1.0 - arrive) * 0.9;
+        let bounce = 1.0 + (1.0 - arrive) * shout.bounce;
         place.scale = Vec2::splat(bounce * (0.4 + 0.6 * leave));
         place.rotation =
             Rot2::radians(-0.04 + (1.0 - arrive) * 0.2 + (stage.tilt * 0.8).clamp(-SHOUT_LEAN, SHOUT_LEAN));
@@ -464,6 +474,8 @@ mod tests {
         for words in ["GO!", "WINNER!", "LAST LAP", "TURN BACK"] {
             let wide = shout_size(words) * LETTER_WIDTH * words.len() as f32;
             assert!(wide <= SHOUT_WIDTH + 0.01, "{words} is {wide} wide");
+            let widest = wide * (1.0 + shout_bounce(words));
+            assert!(widest <= SHOUT_ROOM + 0.01, "{words} grows to {widest}");
         }
         assert_eq!(shout_size("3"), LOUDEST);
     }
